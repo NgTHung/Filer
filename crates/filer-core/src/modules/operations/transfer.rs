@@ -23,11 +23,13 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::{CoreError, Location, LocationRef, ProgressStatus};
+use crate::model::node::NodeKind;
+use crate::{CoreError, LocationRef, ProgressStatus};
 
 use super::execution::Execution;
 use super::preflight::validated_targets;
-use super::support::is_cross_device;
+use super::support::{invalidate_subtree_cache, is_cross_device};
+use super::target::path_location;
 
 impl Execution<'_> {
     pub(super) async fn transfer(
@@ -38,11 +40,16 @@ impl Execution<'_> {
     ) -> Result<(), CoreError> {
         let fs = self.provider();
         let targets = validated_targets(fs, sources, destination, &self.cx).await?;
-        for (source, target) in sources.iter().zip(targets) {
+        for (index, (source, target)) in sources.iter().zip(targets).enumerate() {
             if moving {
-                self.move_target(source, target).await?;
+                if let Err(error) = self.move_target(source, target).await {
+                    // Per-file progress can advance while the current source is still intact.
+                    self.affected
+                        .extend(sources[..index].iter().cloned().map(path_location));
+                    return Err(error);
+                }
             } else {
-                self.copy_target(source, target).await?;
+                self.copy_target(source, target, false).await?;
             }
         }
         Ok(())
@@ -52,29 +59,45 @@ impl Execution<'_> {
         self.destructive_attempted = true;
         let fs = self.provider();
         match self.write(fs.rename(source, &target, &self.cx)).await {
-            Ok(()) => self.record_target(target),
-            Err(error) if is_cross_device(&error) => {
-                self.write(fs.copy(source, &target, &self.cx)).await?;
+            Ok(()) => {
                 self.record_target(target);
+                self.done += 1;
+            }
+            Err(error) if is_cross_device(&error) => {
+                self.copy_target(source, target, true).await?;
                 self.write(self.provider().delete(source, &self.cx)).await?;
             }
             Err(error) => return Err(error),
         }
         self.invalidate_removed(source);
-        self.done += 1;
         Ok(())
     }
 
-    async fn copy_target(&mut self, source: &Path, target: PathBuf) -> Result<(), CoreError> {
+    async fn copy_target(
+        &mut self,
+        source: &Path,
+        target: PathBuf,
+        moving: bool,
+    ) -> Result<(), CoreError> {
         let fs = self.provider();
         let meta = self
             .cx
             .race(fs.scheme(), fs.metadata(source, &self.cx))
             .await?;
         if meta.is_dir() {
+            if moving {
+                // An existing tree can contain aliases to files we are about to remove.
+                self.require_missing(source, &target).await?;
+            }
             self.write(fs.mkdir(&target, &self.cx)).await?;
-            self.record_target(target.clone());
-            self.copy_children(source, &target).await?;
+            let done_before_copy = self.done;
+            let result = self.copy_children(source, &target, moving).await;
+            invalidate_subtree_cache(&self.executor.cache, &target);
+            self.record_target(target);
+            result?;
+            if moving && self.done == done_before_copy {
+                self.done += 1;
+            }
         } else {
             self.write(fs.copy(source, &target, &self.cx)).await?;
             self.record_target(target);
@@ -83,20 +106,51 @@ impl Execution<'_> {
         Ok(())
     }
 
-    async fn copy_children(&mut self, source: &Path, target: &Path) -> Result<(), CoreError> {
+    async fn copy_children(
+        &mut self,
+        source: &Path,
+        target: &Path,
+        moving: bool,
+    ) -> Result<(), CoreError> {
         let fs = self.provider();
-        let entries = self.cx.race(fs.scheme(), fs.list(source, &self.cx)).await?;
+        let listing = if moving {
+            fs.list_for_move(source, &self.cx)
+        } else {
+            fs.list(source, &self.cx)
+        };
+        let entries = self.cx.race(fs.scheme(), listing).await?;
         for entry in entries {
-            let source = source.join(&entry.name);
-            let target = target.join(&entry.name);
+            let name = entry
+                .location
+                .descriptor()
+                .and_then(crate::LocationDescriptor::as_local_path)
+                .and_then(Path::file_name)
+                .unwrap_or_else(|| entry.name.as_ref());
+            if Path::new(name).file_name() != Some(name) {
+                return Err(CoreError::invalid_data(
+                    "Expected a single transfer entry name",
+                ));
+            }
+            let source = source.join(name);
+            let target = target.join(name);
+            if moving {
+                if matches!(entry.kind, NodeKind::Symlink { .. }) {
+                    return Err(CoreError::unsupported_operation(format!(
+                        "Cannot preserve symbolic link in cross-device move: {}",
+                        source.display()
+                    )));
+                }
+                // Distinct source names can alias one destination on a different filesystem.
+                self.require_missing(&source, &target).await?;
+            }
             let fs = self.provider();
             if entry.is_dir() {
                 self.write(fs.mkdir(&target, &self.cx)).await?;
-                Box::pin(self.copy_children(&source, &target)).await?;
+                Box::pin(self.copy_children(&source, &target, moving)).await?;
             } else {
                 self.write(fs.copy(&source, &target, &self.cx)).await?;
                 self.done += 1;
-                let current = LocationRef::from_location(&Location::local(target));
+                let current = LocationRef::local(target);
                 self.progress(ProgressStatus::Running, Some(current)).await;
             }
         }

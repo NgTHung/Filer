@@ -28,7 +28,7 @@ use crate::{
 use super::plan::{OperationPlan, OperationScope};
 use super::preflight::{check_transfer, validated_targets};
 use super::support::{TrashFn, invalidate_parent_cache, invalidate_subtree_cache, operation_cx};
-use super::target::{affected_location, path_location};
+use super::target::affected_location;
 
 #[derive(Clone)]
 pub(super) struct Executor {
@@ -108,21 +108,6 @@ impl Executor {
                 execution.progress(ProgressStatus::Cancelled, None).await;
             }
             Err(_) => {}
-        }
-        if result.is_err()
-            && let OperationPlan::Transfer {
-                sources,
-                moving: true,
-                ..
-            } = plan
-        {
-            execution.affected.extend(
-                sources
-                    .iter()
-                    .take(execution.done)
-                    .cloned()
-                    .map(path_location),
-            );
         }
         ExecutionReport {
             outcome: result,

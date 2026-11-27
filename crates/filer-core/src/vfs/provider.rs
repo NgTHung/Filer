@@ -246,6 +246,18 @@ pub trait FsProvider: Send + Sync {
         true
     }
 
+    /// Enumerate every child before a directory can be removed by a move.
+    /// Providers that omit unreadable entries from browsing must override this
+    /// method and fail if any entry cannot be listed. The directory itself must
+    /// not be a symbolic link.
+    async fn list_for_move(
+        &self,
+        path: &Path,
+        cx: &ProviderCx<'_>,
+    ) -> Result<Vec<NodeEntry>, CoreError> {
+        self.list(path, cx).await
+    }
+
     async fn copy(&self, _src: &Path, dst: &Path, _cx: &ProviderCx<'_>) -> Result<(), CoreError> {
         Err(CoreError::permission_denied(dst.to_path_buf()))
     }
