@@ -183,6 +183,35 @@ pub(crate) async fn list_all(
     .await
 }
 
+pub(crate) async fn list_for_move(
+    path: &Path,
+    cx: &ProviderCx<'_>,
+) -> Result<Vec<NodeEntry>, CoreError> {
+    let stop = ListingStop::new(cx);
+    stop.check()?;
+    let path = path.to_path_buf();
+    run_blocking(move || {
+        let metadata = std::fs::symlink_metadata(&path)
+            .map_err(|error| CoreError::from_io_error(error, path.clone()))?;
+        if metadata.is_symlink() {
+            return Err(CoreError::unsupported_operation(format!(
+                "Cannot preserve symbolic link in cross-device move: {}",
+                path.display()
+            )));
+        }
+        let mut dir = open_dir(&path)?;
+        let batch = read_batch(&mut dir, &path, ListingDetail::Fast, None, &stop)?;
+        if batch.entries.len() != batch.consumed {
+            return Err(CoreError::io(
+                path,
+                "Could not enumerate every entry for move",
+            ));
+        }
+        Ok(batch.entries)
+    })
+    .await
+}
+
 /// Read the page that starts `start` entries into `path`, in one blocking task.
 ///
 /// The cursor counts directory entries rather than rows, so an entry skipped as

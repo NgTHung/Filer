@@ -10,7 +10,7 @@ use crate::model::directory::{DirectoryPageRequest, DirectoryPageResult};
 use crate::model::node::NodeEntry;
 use crate::vfs::context::ProviderCx;
 use crate::vfs::listing_stream::DirectoryStream;
-use crate::vfs::local_listing::{LocalListingStream, list_all, list_offset_page};
+use crate::vfs::local_listing::{LocalListingStream, list_all, list_for_move, list_offset_page};
 use crate::vfs::provider::{
     Capabilities, FsProvider, ListingDetail, ListingOptions, ProviderPaging, ReadSeek,
     parse_offset_cursor, validate_page_limit,
@@ -191,6 +191,14 @@ impl FsProvider for LocalFs {
 
     fn mutation_futures_can_be_dropped(&self) -> bool {
         false
+    }
+
+    async fn list_for_move(
+        &self,
+        path: &Path,
+        cx: &ProviderCx<'_>,
+    ) -> Result<Vec<NodeEntry>, CoreError> {
+        list_for_move(path, cx).await
     }
 
     async fn write(&self, path: &Path, data: &[u8], cx: &ProviderCx<'_>) -> Result<(), CoreError> {
