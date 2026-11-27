@@ -1,7 +1,7 @@
 ---
 id: "OPS-006"
 title: "Complete cross-device directory moves through shared transfer logic"
-status: "To Do"
+status: In Progress
 priority: "Medium"
 type: "Bug"
 parent: "core:CORE-027"
@@ -10,7 +10,7 @@ depends_on: ["core:REL-015"]
 rules: ["PROVIDER-ACCESS", "SESSION-BOUNDARY"]
 risk: "Medium"
 tags: ["operations", "providers", "bug", "ready-for-agent"]
-last_updated: "2026-10-02"
+last_updated: 2026-11-27
 ---
 
 ## Summary
