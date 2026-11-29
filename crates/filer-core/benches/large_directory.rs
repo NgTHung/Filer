@@ -30,7 +30,7 @@ use filer_core::modules::scan::ScanModule;
 use filer_core::pipeline::FilterConfig;
 use filer_core::{
     CancelSignal, Command, CoreError, DirectoryCursor, DirectoryLoadMode, DirectoryLoadOptions,
-    Event, FilerCore, LocalFs, Location, LocationRef, PipelineConfig, RequestId,
+    Event, FilerCore, LocalFs, LocationRef, PipelineConfig, RequestId,
 };
 use stats_alloc::{INSTRUMENTED_SYSTEM, Region, StatsAlloc};
 use support::{BenchResult, CountSummary, Summary, millis, read_positive_usize};
@@ -122,7 +122,7 @@ impl Fixture {
             File::create(listing_path.join(format!("entry_{index:05}.dat")))?;
         }
         initialize_git_repository(directory.path())?;
-        let location = LocationRef::from_location(&Location::local(&listing_path));
+        let location = LocationRef::local(&listing_path);
         Ok(Self {
             _directory: directory,
             listing_path,
@@ -353,9 +353,7 @@ impl Harness {
         let decoration_request = RequestId::new();
         let visible = (0..self.page_size)
             .map(|index| {
-                LocationRef::from_location(&Location::local(
-                    self.location_path.join(format!("entry_{index:05}.dat")),
-                ))
+                LocationRef::local(self.location_path.join(format!("entry_{index:05}.dat")))
             })
             .collect::<Vec<_>>();
         let visible_count = visible.len();

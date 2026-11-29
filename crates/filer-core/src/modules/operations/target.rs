@@ -7,10 +7,10 @@
 //! ```
 //! use filer_core::modules::operations::target::resolve_direct_target;
 //! use filer_core::model::registry::NodeRegistry;
-//! use filer_core::{Capabilities, Location, LocationRef, OperationKind};
+//! use filer_core::{Capabilities, LocationRef, OperationKind};
 //!
 //! let registry = NodeRegistry::new();
-//! let location = LocationRef::from_location(&Location::local("/tmp/example.txt"));
+//! let location = LocationRef::local("/tmp/example.txt");
 //! let path = resolve_direct_target(
 //!     &registry,
 //!     &location,
@@ -31,7 +31,7 @@ use std::path::{Path, PathBuf};
 
 use crate::CoreError;
 use crate::model::capability::{LocationCapabilityError, operation_capability_for_location};
-use crate::model::location::{Location, LocationRef};
+use crate::model::location::LocationRef;
 use crate::model::operation::OperationKind;
 use crate::model::registry::NodeRegistry;
 use crate::vfs::provider::Capabilities;
@@ -138,9 +138,9 @@ fn invalid_windows_name(name: &str) -> bool {
 }
 
 pub fn affected_location(registry: &NodeRegistry, path: PathBuf) -> LocationRef {
-    LocationRef::from_location(&registry.location_for_path(path))
+    LocationRef::from(&registry.location_for_path(path))
 }
 
 pub fn path_location(path: PathBuf) -> LocationRef {
-    LocationRef::from_location(&Location::local(path))
+    LocationRef::local(path)
 }

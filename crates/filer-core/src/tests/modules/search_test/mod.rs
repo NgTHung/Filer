@@ -27,7 +27,7 @@ use tokio::time::timeout;
 use crate::actors::Actor;
 use crate::api::events::Event;
 use crate::errors::{CoreError, ErrorCode, ErrorTarget};
-use crate::model::location::{Location, LocationRef};
+use crate::model::location::LocationRef;
 use crate::model::node::NodeEntry;
 use crate::model::query::SearchQuery;
 use crate::model::registry::NodeRegistry;

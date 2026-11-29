@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use crate::model::location::{Location, LocationRef};
+use crate::model::location::LocationRef;
 use crate::model::operation::{OperationId, OperationKind};
 use crate::model::progress::{
     ProgressKind, ProgressPhase, ProgressScope, ProgressSnapshot, ProgressStatus, ProgressTarget,
@@ -54,7 +54,7 @@ fn test_progress_snapshot_supports_unknown_total_and_target() {
 
 #[test]
 fn test_progress_snapshot_supports_location_target() {
-    let location = LocationRef::from_location(&Location::local("/tmp/progress-location"));
+    let location = LocationRef::local("/tmp/progress-location");
     let snapshot = ProgressSnapshot::new(
         ProgressStatus::Running,
         ProgressPhase::Processing,

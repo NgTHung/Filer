@@ -6,13 +6,13 @@
 //!
 //! ```no_run
 //! use std::sync::Arc;
-//! use filer_core::{Command, FilerCore, Location, LocationRef, RequestId};
+//! use filer_core::{Command, FilerCore, LocationRef, RequestId};
 //! use filer_core::modules::git_decorations::{GitDecorationRequest, GitDecorationsModule};
 //! use filer_core::model::session::SessionId;
 //!
 //! let core = FilerCore::new();
 //! core.load(GitDecorationsModule::new());
-//! let parent = LocationRef::from_location(&Location::local("/workspace"));
+//! let parent = LocationRef::local("/workspace");
 //! let request = GitDecorationRequest {
 //!     parent,
 //!     visible: Vec::new(),

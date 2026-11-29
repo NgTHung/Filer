@@ -6,7 +6,7 @@
 //! ```
 //! use filer_core::{Location, LocationRef};
 //! let location = Location::local("/tmp");
-//! assert_eq!(LocationRef::from_location(&location).id(), Some(location.id()));
+//! assert_eq!(LocationRef::from(&location).id(), Some(location.id()));
 //! ```
 
 use std::sync::Arc;

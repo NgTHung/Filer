@@ -1,6 +1,6 @@
 use serde_json::json;
 
-use crate::model::location::{Location, LocationRef};
+use crate::model::location::LocationRef;
 use crate::model::operation::{
     OperationConflictPolicy, OperationConflictResolution, OperationId, OperationKind,
     OperationProviderGuarantee, OperationUndoMode, OperationUndoRecord,
@@ -98,8 +98,8 @@ fn provider_guarantees_cover_atomic_best_effort_and_unknown_values() {
 
 #[test]
 fn undo_record_serializes_reversal_metadata() {
-    let source = LocationRef::from_location(&Location::local("/from/report.txt"));
-    let destination = LocationRef::from_location(&Location::local("/to/report.txt"));
+    let source = LocationRef::local("/from/report.txt");
+    let destination = LocationRef::local("/to/report.txt");
     let record = OperationUndoRecord {
         operation: OperationKind::Move,
         sources: vec![source.clone()],

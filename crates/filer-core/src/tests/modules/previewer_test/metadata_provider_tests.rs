@@ -25,7 +25,7 @@ mod metadata_provider_tests {
 
         cmd_tx
             .send(PreviewCommand::LoadMetadata {
-                location: LocationRef::from_location(&Location::local(path)),
+                location: LocationRef::local(path),
                 event_mode: PreviewEventMode::Location,
                 session,
                 request: RequestId::new(),

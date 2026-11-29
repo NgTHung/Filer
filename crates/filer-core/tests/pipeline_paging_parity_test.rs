@@ -20,8 +20,8 @@ use filer_core::pipeline::{
 };
 use filer_core::{
     Capabilities, Command, CoreError, DirectoryLoadOptions, DirectoryPageState, DirectoryStream,
-    Event, FilerCore, FsProvider, ListingBatch, ListingOptions, Location, LocationRef, NodeEntry,
-    NodeMeta, ProviderCx, ProviderPaging, RequestId,
+    Event, FilerCore, FsProvider, ListingBatch, ListingOptions, LocationRef, NodeEntry, NodeMeta,
+    ProviderCx, ProviderPaging, RequestId,
 };
 
 const PAGE_SIZE: usize = 2;
@@ -205,7 +205,7 @@ async fn load_page(
 ) -> (GroupedEntries, DirectoryPageState) {
     let request = RequestId::new();
     core.send(Command::Scan {
-        location: LocationRef::from_location(&Location::local(ROOT)),
+        location: LocationRef::local(ROOT),
         session,
         pipeline,
         load,

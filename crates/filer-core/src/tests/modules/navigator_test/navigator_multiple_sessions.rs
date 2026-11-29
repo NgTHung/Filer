@@ -16,14 +16,14 @@
         cmd_tx
             .send(NavCommand::NavigateToLocation {
                 session: session1,
-                location: LocationRef::from_location(&Location::local("/tmp/session-one")),
+                location: LocationRef::local("/tmp/session-one"),
                 request: crate::model::request::RequestId::new(),
             })
             .unwrap();
         cmd_tx
             .send(NavCommand::NavigateToLocation {
                 session: session2,
-                location: LocationRef::from_location(&Location::local("/tmp/session-two")),
+                location: LocationRef::local("/tmp/session-two"),
                 request: crate::model::request::RequestId::new(),
             })
             .unwrap();
@@ -59,9 +59,9 @@
 
         let session = session(1);
         let locations = vec![
-            LocationRef::from_location(&Location::local("/tmp/selected-one")),
-            LocationRef::from_location(&Location::local("/tmp/selected-two")),
-            LocationRef::from_location(&Location::local("/tmp/selected-three")),
+            LocationRef::local("/tmp/selected-one"),
+            LocationRef::local("/tmp/selected-two"),
+            LocationRef::local("/tmp/selected-three"),
         ];
 
         // Set selection
@@ -98,7 +98,7 @@
             cmd_tx
                 .send(NavCommand::NavigateToLocation {
                     session,
-                    location: LocationRef::from_location(location),
+                    location: LocationRef::from(location),
                     request: crate::model::request::RequestId::new(),
                 })
                 .unwrap();

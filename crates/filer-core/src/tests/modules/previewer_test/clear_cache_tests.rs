@@ -22,7 +22,7 @@ mod clear_cache_tests {
         let session2 = SessionId::new();
         cmd_tx
             .send(PreviewCommand::Generate {
-                location: LocationRef::from_location(&Location::local(path)),
+                location: LocationRef::local(path),
                 options: None,
                 event_mode: PreviewEventMode::Location,
                 session: session2,

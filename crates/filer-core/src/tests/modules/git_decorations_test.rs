@@ -155,7 +155,7 @@ impl GitStatusBackend for GatedGitBackend {
 
 fn request(parent: &Location, visible: &[LocationRef]) -> GitDecorationRequest {
     GitDecorationRequest {
-        parent: LocationRef::from_location(parent),
+        parent: LocationRef::from(parent),
         visible: visible.to_vec(),
         request: RequestId::new(),
     }
@@ -198,7 +198,7 @@ async fn semantic_states_are_emitted_by_location_identity() {
     ];
     let visible: Vec<_> = paths
         .iter()
-        .map(|name| LocationRef::from_location(&Location::local(temp.path().join(name))))
+        .map(|name| LocationRef::local(temp.path().join(name)))
         .collect();
     let states = vec![
         FileDecorationState::Modified,
@@ -280,9 +280,7 @@ async fn malformed_and_oversized_requests_are_recoverable_errors() {
 
     let parent = Location::local(temp.path());
     let visible: Vec<_> = (0..=MAX_VISIBLE_DECORATIONS)
-        .map(|index| {
-            LocationRef::from_location(&Location::local(temp.path().join(index.to_string())))
-        })
+        .map(|index| LocationRef::local(temp.path().join(index.to_string())))
         .collect();
     let request = request(&parent, &visible);
     let request_id = request.request;
@@ -346,10 +344,7 @@ async fn repository_changes_invalidate_matching_visible_rows() {
     let parent = Location::local(temp.path());
     let changed = Location::local(temp.path().join("changed.txt"));
     let untouched = Location::local(temp.path().join("untouched.txt"));
-    let visible = vec![
-        LocationRef::from_location(&changed),
-        LocationRef::from_location(&untouched),
-    ];
+    let visible = vec![LocationRef::from(&changed), LocationRef::from(&untouched)];
     let watcher = Arc::new(TestWatchProvider::default());
     let backend = Arc::new(StaticBackend {
         states: vec![FileDecorationState::Modified, FileDecorationState::Clean],
@@ -389,7 +384,7 @@ async fn repository_changes_invalidate_matching_visible_rows() {
             request: event_request,
         } if event_session == session
             && event_request == request_id
-            && locations == vec![LocationRef::from_location(&changed)]
+            && locations == vec![LocationRef::from(&changed)]
     ));
 
     watcher
@@ -422,8 +417,8 @@ async fn repository_changes_invalidate_matching_visible_rows() {
 async fn a_new_request_cancels_the_previous_request() {
     let temp = TempDir::new().unwrap();
     let parent = Location::local(temp.path());
-    let first = LocationRef::from_location(&Location::local(temp.path().join("first")));
-    let second = LocationRef::from_location(&Location::local(temp.path().join("second")));
+    let first = LocationRef::local(temp.path().join("first"));
+    let second = LocationRef::local(temp.path().join("second"));
     let gate = Arc::new(Notify::new());
     let calls = Arc::new(Mutex::new(Vec::new()));
     let backend = Arc::new(StaticBackend {
@@ -539,7 +534,7 @@ async fn git_cli_maps_all_supported_states() {
     ];
     let locations: Vec<_> = names
         .iter()
-        .map(|name| LocationRef::from_location(&Location::local(temp.path().join(name))))
+        .map(|name| LocationRef::local(temp.path().join(name)))
         .collect();
     let targets: Vec<_> = locations
         .iter()
@@ -570,7 +565,7 @@ async fn git_cli_maps_all_supported_states() {
         ]
     );
 
-    let root_location = LocationRef::from_location(&Location::local(temp.path()));
+    let root_location = LocationRef::local(temp.path());
     let root_result = GitCliBackend::new()
         .status(
             temp.path(),
@@ -593,7 +588,7 @@ async fn git_cli_reports_non_repository_as_empty_and_missing_program_as_error() 
     let temp = TempDir::new().unwrap();
     let location = Location::local(temp.path().join("file.txt"));
     let target = GitDecorationTarget {
-        location: LocationRef::from_location(&location),
+        location: LocationRef::from(&location),
         path: location.as_local_path().unwrap().to_path_buf(),
     };
     let cancel = crate::CancelSignal::new();
@@ -624,7 +619,7 @@ async fn git_cli_accepts_a_repository_opened_through_a_symlink() {
     let target_path = link.join("visible.txt");
     fs::write(&target_path, b"untracked").unwrap();
     let target = GitDecorationTarget {
-        location: LocationRef::from_location(&Location::local(&target_path)),
+        location: LocationRef::local(&target_path),
         path: target_path,
     };
 
@@ -647,7 +642,7 @@ async fn git_cli_preserves_repository_path_whitespace() {
     let path = repository.join("visible.txt");
     fs::write(&path, b"untracked").unwrap();
     let target = GitDecorationTarget {
-        location: LocationRef::from_location(&Location::local(&path)),
+        location: LocationRef::local(&path),
         path,
     };
 
@@ -672,7 +667,7 @@ async fn git_cli_preserves_non_utf8_filenames() {
     let path = temp.path().join(&name);
     fs::write(&path, b"untracked").unwrap();
     let target = GitDecorationTarget {
-        location: LocationRef::from_location(&Location::local(&path)),
+        location: LocationRef::local(&path),
         path,
     };
 
@@ -709,7 +704,7 @@ while :; do :; done
     let events = core.event_receiver();
     let session = create_session(&core, &events).await;
     let parent = Location::local(temp.path());
-    let visible = LocationRef::from_location(&Location::local(temp.path().join("visible")));
+    let visible = LocationRef::local(temp.path().join("visible"));
     core.send(Command::Extension {
         key: "git.status".into(),
         payload: Arc::new(request(&parent, &[visible])),
@@ -762,7 +757,7 @@ exec git "$@"
     permissions.set_mode(0o755);
     fs::set_permissions(&wrapper, permissions).unwrap();
     let target = GitDecorationTarget {
-        location: LocationRef::from_location(&Location::local(&path)),
+        location: LocationRef::local(&path),
         path,
     };
 
@@ -779,8 +774,7 @@ async fn linked_worktree_status_watches_the_shared_git_directory() {
     let temp = TempDir::new().unwrap();
     let parent = Location::local(temp.path());
     let shared_git = temp.path().join("shared-git");
-    let location = Location::local(temp.path().join("visible"));
-    let target = LocationRef::from_location(&location);
+    let target = LocationRef::local(temp.path().join("visible"));
     let watcher = Arc::new(TestWatchProvider::default());
     let backend = Arc::new(StaticBackend {
         states: vec![FileDecorationState::Clean],
@@ -883,11 +877,7 @@ async fn first_directory_page_arrives_before_real_decoration_work_completes() {
     }
     let parent = Location::local(temp.path());
     let visible: Vec<_> = (0..PAGE_SIZE)
-        .map(|index| {
-            LocationRef::from_location(&Location::local(
-                temp.path().join(format!("entry_{index:05}.txt")),
-            ))
-        })
+        .map(|index| LocationRef::local(temp.path().join(format!("entry_{index:05}.txt"))))
         .collect();
     let started = Arc::new(Notify::new());
     let finished = Arc::new(Notify::new());
@@ -918,7 +908,7 @@ async fn first_directory_page_arrives_before_real_decoration_work_completes() {
         .await
         .unwrap();
     core.send(Command::Scan {
-        location: LocationRef::from_location(&parent),
+        location: LocationRef::from(&parent),
         session,
         pipeline: PipelineConfig::default(),
         load: DirectoryLoadOptions::page(PAGE_SIZE),

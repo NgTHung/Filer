@@ -19,7 +19,7 @@ use std::hint::black_box;
 use filer_core::model::node::NodeKind;
 use filer_core::pipeline::sort::{SortBy, SortField, SortOrder};
 use filer_core::pipeline::{GroupBy, Pipeline, PipelineData, Stage};
-use filer_core::{Location, LocationRef, NodeEntry, PipelineConfig};
+use filer_core::{LocationRef, NodeEntry, PipelineConfig};
 use stats_alloc::{INSTRUMENTED_SYSTEM, Region, StatsAlloc};
 
 #[global_allocator]
@@ -41,10 +41,9 @@ fn rows() -> Vec<NodeEntry> {
                 1 => format!("Tài liệu {index}.md"),
                 _ => format!("file{index}.txt"),
             };
-            let location = Location::local(format!("/name-sort/{name}"));
             let name = name.as_str();
             NodeEntry::from_location_ref(
-                LocationRef::from_location(&location),
+                LocationRef::local(format!("/name-sort/{name}")),
                 name,
                 NodeKind::File {
                     extension: name.rsplit_once('.').map(|(_, ext)| ext.to_string()),

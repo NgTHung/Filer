@@ -3,7 +3,7 @@
         let harness = RouterTestHarness::new();
         let session = harness.create_valid_session();
         let location = Location::local("/tmp/location-api-test");
-        let location_ref = LocationRef::from_location(&location);
+        let location_ref = LocationRef::from(&location);
         let request = RequestId::new();
 
         harness
@@ -81,8 +81,7 @@
     async fn test_route_search_location_to_searcher() {
         let harness = RouterTestHarness::new();
         let session = harness.create_valid_session();
-        let location = Location::local("/tmp/location-api-test");
-        let location_ref = LocationRef::from_location(&location);
+        let location_ref = LocationRef::local("/tmp/location-api-test");
         let request = RequestId::new();
 
         harness
@@ -126,7 +125,7 @@
         harness
             .send(Command::Search {
                 query: "type:unknown".to_string(),
-                root: LocationRef::from_location(&Location::local("/tmp/search")),
+                root: LocationRef::local("/tmp/search"),
                 session,
                 request,
             })
@@ -162,7 +161,7 @@
         let harness = RouterTestHarness::new();
         let session = harness.create_valid_session();
         let location = Location::local("/tmp/location-api-test");
-        let location_ref = LocationRef::from_location(&location);
+        let location_ref = LocationRef::from(&location);
         let pipeline = PipelineConfig::default();
         let request = RequestId::new();
 
@@ -212,7 +211,7 @@
         harness
             .send(Command::Search {
                 query: "test".to_string(),
-                root: LocationRef::from_location(&Location::local("/tmp")),
+                root: LocationRef::local("/tmp"),
                 session,
                 request: RequestId::new(),
             })
@@ -241,7 +240,7 @@
     async fn test_route_watch_location_to_watcher() {
         let harness = RouterTestHarness::new();
         let session = harness.create_valid_session();
-        let location = LocationRef::from_location(&Location::local("/home/user/watched"));
+        let location = LocationRef::local("/home/user/watched");
         let request = RequestId::new();
 
         harness
@@ -277,7 +276,7 @@
     async fn test_route_unwatch_location_to_watcher() {
         let harness = RouterTestHarness::new();
         let session = harness.create_valid_session();
-        let location = LocationRef::from_location(&Location::local("/home/user/watched"));
+        let location = LocationRef::local("/home/user/watched");
 
         harness
             .send(Command::Unwatch {

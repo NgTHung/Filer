@@ -7,7 +7,7 @@
 //! use filer_core::{Location, LocationRef};
 //!
 //! let location = Location::local("/tmp/example");
-//! let affected = LocationRef::from_location(&location);
+//! let affected = LocationRef::from(&location);
 //! assert_eq!(affected.id(), Some(location.id()));
 //! ```
 

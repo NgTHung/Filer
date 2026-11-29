@@ -22,7 +22,7 @@ mod searcher_basic_tests {
         cmd_tx
             .send(SearchCommand::Search {
                 query,
-                root: LocationRef::from_location(&Location::local("/root")),
+                root: LocationRef::local("/root"),
                 event_mode: SearchEventMode::Location,
                 session,
                 request: crate::model::request::RequestId::new(),
@@ -59,7 +59,7 @@ mod searcher_basic_tests {
         cmd_tx
             .send(SearchCommand::Search {
                 query,
-                root: LocationRef::from_location(&Location::local("/root")),
+                root: LocationRef::local("/root"),
                 event_mode: SearchEventMode::Location,
                 session,
                 request: crate::model::request::RequestId::new(),
@@ -88,7 +88,7 @@ mod searcher_basic_tests {
         cmd_tx
             .send(SearchCommand::Search {
                 query: SearchQuery::parse("found").unwrap(),
-                root: LocationRef::from_location(&Location::local(PathBuf::from("/root"))),
+                root: LocationRef::local("/root"),
                 event_mode: SearchEventMode::Location,
                 session,
                 request: RequestId::new(),
@@ -116,7 +116,7 @@ mod searcher_basic_tests {
         cmd_tx
             .send(SearchCommand::Search {
                 query,
-                root: LocationRef::from_location(&Location::local("/root")),
+                root: LocationRef::local("/root"),
                 event_mode: SearchEventMode::Location,
                 session,
                 request: crate::model::request::RequestId::new(),
@@ -150,7 +150,7 @@ mod searcher_basic_tests {
         cmd_tx
             .send(SearchCommand::Search {
                 query,
-                root: LocationRef::from_location(&Location::local("/root")),
+                root: LocationRef::local("/root"),
                 event_mode: SearchEventMode::Location,
                 session,
                 request: crate::model::request::RequestId::new(),

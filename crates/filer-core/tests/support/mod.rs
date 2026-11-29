@@ -4,9 +4,9 @@
 //! Location-native identities asserted by top-level integration tests.
 //!
 //! ```
-//! use filer_core::{Location, LocationRef};
+//! use filer_core::LocationRef;
 //!
-//! let location = LocationRef::from_location(&Location::local("/tmp/example"));
+//! let location = LocationRef::local("/tmp/example");
 //! assert!(location.descriptor().is_some());
 //! ```
 
@@ -27,10 +27,10 @@ use flume::Receiver;
 
 use filer_core::model::node::NodeEntry;
 use filer_core::model::session::SessionId;
-use filer_core::{Command, Event, FilerCore, Location, LocationRef};
+use filer_core::{Command, Event, FilerCore, LocationRef};
 
 pub(crate) fn local_location(path: impl Into<PathBuf>) -> LocationRef {
-    LocationRef::from_location(&Location::local(path))
+    LocationRef::local(path)
 }
 
 pub(crate) fn provider_entry(node: NodeEntry) -> NodeEntry {

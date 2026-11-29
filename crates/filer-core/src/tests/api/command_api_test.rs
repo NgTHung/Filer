@@ -4,7 +4,7 @@ use serde_json::Value;
 
 use crate::api::wire_commands::{WireCommand, WireCommandConversionError};
 use crate::model::directory::DirectoryLoadOptions;
-use crate::model::location::{Location, LocationRef};
+use crate::model::location::LocationRef;
 use crate::model::operation::OperationId;
 use crate::model::request::RequestId;
 use crate::model::session::SessionId;
@@ -12,7 +12,7 @@ use crate::pipeline::PipelineConfig;
 use crate::{Command, PreviewOptions};
 
 fn location(path: &str) -> LocationRef {
-    LocationRef::from_location(&Location::local(path))
+    LocationRef::local(path)
 }
 
 fn built_in_commands() -> Vec<(WireCommand, &'static str, &'static str)> {

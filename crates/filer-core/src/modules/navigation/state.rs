@@ -5,11 +5,11 @@
 //! does not depend on registry-backed transient identity.
 //!
 //! ```
-//! use filer_core::{Location, LocationRef};
+//! use filer_core::LocationRef;
 //! use filer_core::modules::navigation::navigator::NavigatorState;
 //!
 //! let mut state = NavigatorState::new();
-//! state.navigate_location(LocationRef::from_location(&Location::local("/tmp")));
+//! state.navigate_location(LocationRef::local("/tmp"));
 //! assert!(state.current.is_some());
 //! ```
 

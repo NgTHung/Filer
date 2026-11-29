@@ -67,7 +67,7 @@ fn location_ref_constructors_return_expected_variants() {
     assert_eq!(descriptor_only.id(), None);
     assert_eq!(descriptor_only.descriptor(), Some(&descriptor));
 
-    let full = LocationRef::from_location(&location);
+    let full = LocationRef::from(&location);
     assert_eq!(
         full,
         LocationRef::Full {
@@ -361,7 +361,7 @@ fn node_entry_can_carry_segmented_display_and_navigation_metadata() {
         .with_display_path("/tmp/bundle.zip!/src");
     let location = Location::new(descriptor.clone());
     let entry = NodeEntry::from_location_ref(
-        LocationRef::from_location(&location),
+        LocationRef::from(&location),
         "src",
         NodeKind::Directory {
             children_count: None,

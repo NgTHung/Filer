@@ -14,11 +14,11 @@
         let session = SessionId::new();
         let stale_request = RequestId::new();
         let fresh_request = RequestId::new();
-        let location = Location::local("/tmp/location-stale");
+        let location = LocationRef::local("/tmp/location-stale");
 
         cmd_tx
             .send(ScanCommand::ScanLocation {
-                location: LocationRef::from_location(&location),
+                location: location.clone(),
                 session,
                 pipeline: default_pipeline(),
                 load: snapshot_load(),
@@ -28,7 +28,7 @@
         tokio::task::yield_now().await;
         cmd_tx
             .send(ScanCommand::ScanLocation {
-                location: LocationRef::from_location(&location),
+                location,
                 session,
                 pipeline: default_pipeline(),
                 load: snapshot_load(),
@@ -270,11 +270,11 @@
         let session = SessionId::new();
         let stale_request = RequestId::new();
         let fresh_request = RequestId::new();
-        let location = Location::local("/tmp/location-stale-page");
+        let location = LocationRef::local("/tmp/location-stale-page");
 
         cmd_tx
             .send(ScanCommand::ScanLocation {
-                location: LocationRef::from_location(&location),
+                location: location.clone(),
                 session,
                 pipeline: default_pipeline(),
                 load: crate::DirectoryLoadOptions::default(),
@@ -284,7 +284,7 @@
         tokio::task::yield_now().await;
         cmd_tx
             .send(ScanCommand::ScanLocation {
-                location: LocationRef::from_location(&location),
+                location,
                 session,
                 pipeline: default_pipeline(),
                 load: crate::DirectoryLoadOptions::default(),
@@ -343,13 +343,13 @@
         let session = SessionId::new();
         let stale_request = RequestId::new();
         let fresh_request = RequestId::new();
-        let location = Location::local("/tmp/location-filter-stale-page");
+        let location = LocationRef::local("/tmp/location-filter-stale-page");
         let pipeline =
             PipelineConfig::default().filter(FilterConfig::only_extensions(vec!["rs".into()]));
 
         cmd_tx
             .send(ScanCommand::ScanLocation {
-                location: LocationRef::from_location(&location),
+                location: location.clone(),
                 session,
                 pipeline: pipeline.clone(),
                 load: crate::DirectoryLoadOptions::default(),
@@ -359,7 +359,7 @@
         tokio::task::yield_now().await;
         cmd_tx
             .send(ScanCommand::ScanLocation {
-                location: LocationRef::from_location(&location),
+                location,
                 session,
                 pipeline,
                 load: crate::DirectoryLoadOptions::default(),

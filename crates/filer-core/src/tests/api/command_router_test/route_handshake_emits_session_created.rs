@@ -128,7 +128,7 @@
 
         harness
             .send(Command::Navigate {
-                location: LocationRef::from_location(&Location::local("/home")),
+                location: LocationRef::local("/home"),
                 session: unknown,
                 request: RequestId::new(),
             })
@@ -169,12 +169,11 @@
     async fn test_unknown_session_location_command_emits_error() {
         let harness = RouterTestHarness::new();
         let unknown = SessionId::new();
-        let location = Location::local("/tmp/location-api-test");
         let request = RequestId::new();
 
         harness
             .send(Command::Navigate {
-                location: LocationRef::from_location(&location),
+                location: LocationRef::local("/tmp/location-api-test"),
                 session: unknown,
                 request,
             })
@@ -224,7 +223,7 @@
         harness
             .send(Command::Search {
                 query: "*.txt".to_string(),
-                root: LocationRef::from_location(&Location::local("/tmp")),
+                root: LocationRef::local("/tmp"),
                 session: unknown,
                 request: RequestId::new(),
             })
@@ -258,7 +257,7 @@
 
         harness
             .send(Command::Watch {
-                location: LocationRef::from_location(&Location::local("/watched")),
+                location: LocationRef::local("/watched"),
                 session: unknown,
                 request: RequestId::new(),
             })
@@ -300,7 +299,7 @@
 
         harness
             .send(Command::CreateFolder {
-                parent: LocationRef::from_location(&Location::local("/home")),
+                parent: LocationRef::local("/home"),
                 name: "new_dir".to_string(),
                 session: unknown,
                 request,
@@ -354,7 +353,7 @@
         };
 
         // Now use that session to navigate
-        let location = LocationRef::from_location(&Location::local("/home"));
+        let location = LocationRef::local("/home");
         harness
             .send(Command::Navigate {
                 location,
@@ -375,7 +374,7 @@
                 ..
             } => {
                 assert_eq!(s, session);
-                assert_eq!(location, LocationRef::from_location(&Location::local("/home")));
+                assert_eq!(location, LocationRef::local("/home"));
             }
             other => panic!("Expected NavigateToLocation, got {:?}", other),
         }
@@ -389,7 +388,7 @@
         // Verify it works before destroy
         harness
             .send(Command::Navigate {
-                location: LocationRef::from_location(&Location::local("/before")),
+                location: LocationRef::local("/before"),
                 session,
                 request: RequestId::new(),
             })
@@ -406,7 +405,7 @@
         // Now try to use the destroyed session
         harness
             .send(Command::Navigate {
-                location: LocationRef::from_location(&Location::local("/after")),
+                location: LocationRef::local("/after"),
                 session,
                 request: RequestId::new(),
             })
@@ -469,7 +468,7 @@
         for i in 0..5 {
             harness
                 .send(Command::Navigate {
-                    location: LocationRef::from_location(&Location::local(format!("/dir/{}", i))),
+                    location: LocationRef::local(format!("/dir/{}", i)),
                     session,
                     request: RequestId::new(),
                 })
@@ -491,7 +490,7 @@
                     assert_eq!(s, session);
                     assert_eq!(
                         location,
-                        LocationRef::from_location(&Location::local(format!("/dir/{}", i)))
+                        LocationRef::local(format!("/dir/{}", i))
                     );
                 }
                 other => panic!("Expected NavigateToLocation, got {:?}", other),
@@ -506,7 +505,7 @@
 
         harness
             .send(Command::Navigate {
-                location: LocationRef::from_location(&Location::local("/test")),
+                location: LocationRef::local("/test"),
                 session,
                 request: RequestId::new(),
             })
@@ -546,7 +545,7 @@
         harness
             .send(Command::Search {
                 query: "test".to_string(),
-                root: LocationRef::from_location(&Location::local("/root")),
+                root: LocationRef::local("/root"),
                 session,
                 request: RequestId::new(),
             })
@@ -572,7 +571,7 @@
 
         harness
             .send(Command::Watch {
-                location: LocationRef::from_location(&Location::local("/watched")),
+                location: LocationRef::local("/watched"),
                 session,
                 request: RequestId::new(),
             })

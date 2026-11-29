@@ -157,7 +157,7 @@ impl GitDecorationsActor {
                 }
             };
             targets.push(GitDecorationTarget {
-                location: LocationRef::from_location(&location),
+                location: LocationRef::from(&location),
                 path,
             });
         }

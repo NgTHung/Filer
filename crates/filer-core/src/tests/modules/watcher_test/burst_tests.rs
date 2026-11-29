@@ -12,9 +12,9 @@ async fn synthetic_burst_preserves_order_and_invalidates_each_location_once() {
     let create_path = temp_dir.path().join("create-root");
     let delete_path = temp_dir.path().join("delete-root");
     let rename_path = temp_dir.path().join("rename-root");
-    let create_location = LocationRef::from_location(&Location::local(create_path.clone()));
-    let delete_location = LocationRef::from_location(&Location::local(delete_path.clone()));
-    let rename_location = LocationRef::from_location(&Location::local(rename_path.clone()));
+    let create_location = LocationRef::local(&create_path);
+    let delete_location = LocationRef::local(&delete_path);
+    let rename_location = LocationRef::local(&rename_path);
     let rename_from = rename_path.join("old-name.txt");
 
     let watcher = Watcher::with_refresh(cmd_rx, evt_tx, registry, provider.clone(), nav_tx);

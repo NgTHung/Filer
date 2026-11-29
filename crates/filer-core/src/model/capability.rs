@@ -102,7 +102,7 @@ pub fn watch_capability_for_location(
     let location = resolve_capability_location(location_ref, registry)?;
     location.route().require_direct_path()?;
     Ok(LocationWatchCapability::direct_local(
-        LocationRef::from_location(&location),
+        LocationRef::from(&location),
         capabilities,
     ))
 }
@@ -119,7 +119,7 @@ pub fn operation_capability_for_location(
     let location = resolve_capability_location(location_ref, registry)?;
     location.route().require_direct_path()?;
     Ok(LocationOperationCapability::direct_local(
-        LocationRef::from_location(&location),
+        LocationRef::from(&location),
         operation,
         capabilities,
     ))

@@ -4,7 +4,7 @@
     use super::*;
     use crate::actors::Actor;
     use crate::api::events::Event;
-    use crate::model::location::{Location, LocationRef};
+    use crate::model::location::{LocationRef};
     use crate::model::progress::{ProgressKind, ProgressPhase, ProgressStatus};
     use crate::model::registry::NodeRegistry;
     use crate::model::request::RequestId;
@@ -314,10 +314,9 @@
 
         let session = SessionId::new();
         let request = RequestId::new();
-        let location = Location::local("/tmp/location-page-cancel");
         cmd_tx
             .send(ScanCommand::ScanLocation {
-                location: LocationRef::from_location(&location),
+                location: LocationRef::local("/tmp/location-page-cancel"),
                 session,
                 pipeline: default_pipeline(),
                 load: crate::DirectoryLoadOptions::default(),

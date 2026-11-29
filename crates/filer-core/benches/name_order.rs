@@ -30,7 +30,7 @@ use filer_core::model::node::NodeKind;
 use filer_core::pipeline::compare_nodes;
 use filer_core::pipeline::sort::{SortBy, SortField, SortOrder};
 use filer_core::pipeline::{PipelineData, Stage};
-use filer_core::{Location, LocationRef, NodeEntry, PipelineConfig};
+use filer_core::{LocationRef, NodeEntry, PipelineConfig};
 use stats_alloc::{INSTRUMENTED_SYSTEM, Region, StatsAlloc};
 use support::{BenchResult, CountSummary, Summary, millis, read_positive_usize};
 
@@ -354,7 +354,7 @@ fn rows_for(names: &[String]) -> Vec<NodeEntry> {
         .iter()
         .map(|name| {
             NodeEntry::from_location_ref(
-                LocationRef::from_location(&Location::local(parent.join(name))),
+                LocationRef::local(parent.join(name)),
                 name.as_str(),
                 NodeKind::File { extension: None },
             )

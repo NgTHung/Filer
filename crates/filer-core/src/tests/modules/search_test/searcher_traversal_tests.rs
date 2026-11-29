@@ -25,7 +25,7 @@ mod searcher_traversal_tests {
         cmd_tx
             .send(SearchCommand::Search {
                 query,
-                root: LocationRef::from_location(&Location::local("/root")),
+                root: LocationRef::local("/root"),
                 event_mode: SearchEventMode::Location,
                 session,
                 request: crate::model::request::RequestId::new(),
@@ -78,7 +78,7 @@ mod searcher_traversal_tests {
         cmd_tx
             .send(SearchCommand::Search {
                 query,
-                root: LocationRef::from_location(&Location::local("/root")),
+                root: LocationRef::local("/root"),
                 event_mode: SearchEventMode::Location,
                 session,
                 request: crate::model::request::RequestId::new(),
@@ -133,7 +133,7 @@ mod searcher_traversal_tests {
         cmd_tx
             .send(SearchCommand::Search {
                 query,
-                root: LocationRef::from_location(&Location::local("/root")),
+                root: LocationRef::local("/root"),
                 event_mode: SearchEventMode::Location,
                 session,
                 request: crate::model::request::RequestId::new(),

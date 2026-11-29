@@ -38,7 +38,7 @@
 //! };
 //! let request = RequestId::new();
 //! core.send(Command::Scan {
-//!     location: LocationRef::from_location(&Location::local(directory.path())),
+//!     location: LocationRef::local(directory.path()),
 //!     session,
 //!     pipeline: PipelineConfig::with_default_sort(),
 //!     load: DirectoryLoadOptions::page(1),

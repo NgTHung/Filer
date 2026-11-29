@@ -120,10 +120,9 @@
         tokio::spawn(async move { scanner.run().await });
 
         let session = SessionId::new();
-        let location = Location::local("/tmp/location-bounded");
         cmd_tx
             .send(ScanCommand::ScanLocation {
-                location: LocationRef::from_location(&location),
+                location: LocationRef::local("/tmp/location-bounded"),
                 session,
                 pipeline: default_pipeline(),
                 load: crate::DirectoryLoadOptions::bounded(1),
@@ -236,13 +235,13 @@
             Scanner::with_cache(cmd_rx, evt_tx, Arc::new(provider.clone()), registry, cache);
         tokio::spawn(async move { scanner.run().await });
 
-        let location = Location::local("/tmp/location-cache");
+        let location = LocationRef::local("/tmp/location-cache");
         let s1 = SessionId::new();
         let s2 = SessionId::new();
 
         cmd_tx
             .send(ScanCommand::ScanLocation {
-                location: LocationRef::from_location(&location),
+                location: location.clone(),
                 session: s1,
                 pipeline: default_pipeline(),
                 load: snapshot_load(),
@@ -253,7 +252,7 @@
 
         cmd_tx
             .send(ScanCommand::ScanLocation {
-                location: LocationRef::from_location(&location),
+                location,
                 session: s2,
                 pipeline: default_pipeline(),
                 load: snapshot_load(),
@@ -284,10 +283,9 @@
         tokio::spawn(async move { scanner.run().await });
 
         let session = SessionId::new();
-        let location = Location::local("/tmp/native-location");
         cmd_tx
             .send(ScanCommand::ScanLocation {
-                location: LocationRef::from_location(&location),
+                location: LocationRef::local("/tmp/native-location"),
                 session,
                 pipeline: default_pipeline(),
                 load: snapshot_load(),
@@ -313,10 +311,9 @@
         tokio::spawn(async move { scanner.run().await });
 
         let session = SessionId::new();
-        let location = Location::local("/tmp/canonical-location");
         cmd_tx
             .send(ScanCommand::ScanLocation {
-                location: LocationRef::from_location(&location),
+                location: LocationRef::local("/tmp/canonical-location"),
                 session,
                 pipeline: default_pipeline(),
                 load: snapshot_load(),
@@ -349,12 +346,11 @@
         tokio::spawn(async move { scanner.run().await });
 
         let path = PathBuf::from("/tmp/location-to-path-cache");
-        let location = Location::local(path.clone());
 
         let location_session = SessionId::new();
         cmd_tx
             .send(ScanCommand::ScanLocation {
-                location: LocationRef::from_location(&location),
+                location: LocationRef::local(&path),
                 session: location_session,
                 pipeline: default_pipeline(),
                 load: snapshot_load(),
@@ -412,10 +408,9 @@
         wait_for_dir_loaded(&evt_rx, first_session).await;
 
         let location_session = SessionId::new();
-        let location = Location::local(path);
         cmd_tx
             .send(ScanCommand::ScanLocation {
-                location: LocationRef::from_location(&location),
+                location: LocationRef::local(path),
                 session: location_session,
                 pipeline: default_pipeline(),
                 load: snapshot_load(),
@@ -448,12 +443,12 @@
         tokio::spawn(async move { scanner.run().await });
 
         let path = PathBuf::from("/tmp/location-refresh-cache");
-        let location = Location::local(path.clone());
+        let location = LocationRef::local(&path);
 
         let scan_session = SessionId::new();
         cmd_tx
             .send(ScanCommand::ScanLocation {
-                location: LocationRef::from_location(&location),
+                location: location.clone(),
                 session: scan_session,
                 pipeline: default_pipeline(),
                 load: snapshot_load(),
@@ -472,7 +467,7 @@
         let refresh_session = SessionId::new();
         cmd_tx
             .send(ScanCommand::RefreshLocation {
-                location: LocationRef::from_location(&location),
+                location,
                 session: refresh_session,
                 pipeline: default_pipeline(),
                 load: snapshot_load(),
@@ -578,13 +573,13 @@
         tokio::spawn(async move { scanner.run().await });
 
         let path = PathBuf::from("/tmp/location-refresh");
-        let location = Location::local(path);
+        let location = LocationRef::local(path);
         let s1 = SessionId::new();
         let s2 = SessionId::new();
 
         cmd_tx
             .send(ScanCommand::ScanLocation {
-                location: LocationRef::from_location(&location),
+                location: location.clone(),
                 session: s1,
                 pipeline: default_pipeline(),
                 load: snapshot_load(),
@@ -597,7 +592,7 @@
 
         cmd_tx
             .send(ScanCommand::RefreshLocation {
-                location: LocationRef::from_location(&location),
+                location,
                 session: s2,
                 pipeline: default_pipeline(),
                 load: snapshot_load(),
@@ -627,13 +622,13 @@
             Scanner::with_cache(cmd_rx, evt_tx, Arc::new(provider.clone()), registry, cache);
         tokio::spawn(async move { scanner.run().await });
 
-        let location = Location::local("/tmp/location-refresh");
+        let location = LocationRef::local("/tmp/location-refresh");
         let s1 = SessionId::new();
         let s2 = SessionId::new();
 
         cmd_tx
             .send(ScanCommand::ScanLocation {
-                location: LocationRef::from_location(&location),
+                location: location.clone(),
                 session: s1,
                 pipeline: default_pipeline(),
                 load: snapshot_load(),
@@ -646,7 +641,7 @@
 
         cmd_tx
             .send(ScanCommand::RefreshLocation {
-                location: LocationRef::from_location(&location),
+                location,
                 session: s2,
                 pipeline: default_pipeline(),
                 load: snapshot_load(),
@@ -679,7 +674,7 @@
         tokio::spawn(async move { scanner.run().await });
 
         let path = std::path::PathBuf::from("/tmp/refresh");
-        let location = LocationRef::from_location(&Location::local(path));
+        let location = LocationRef::local(path);
         let s1 = SessionId::new();
         let s2 = SessionId::new();
 

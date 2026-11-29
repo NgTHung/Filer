@@ -15,7 +15,7 @@ mod stale_event_tests {
 
         cmd_tx
             .send(PreviewCommand::Generate {
-                location: LocationRef::from_location(&Location::local(path.clone())),
+                location: LocationRef::local(&path),
                 options: None,
                 event_mode: PreviewEventMode::Location,
                 session,
@@ -25,7 +25,7 @@ mod stale_event_tests {
         tokio::task::yield_now().await;
         cmd_tx
             .send(PreviewCommand::Generate {
-                location: LocationRef::from_location(&Location::local(path)),
+                location: LocationRef::local(path),
                 options: None,
                 event_mode: PreviewEventMode::Location,
                 session,
@@ -61,7 +61,7 @@ mod stale_event_tests {
     async fn test_stale_location_preview_result_is_suppressed() {
         let registry = NodeRegistry::new();
         let session = SessionId::new();
-        let location = Location::local("/tmp/stale-location-preview.txt");
+        let location = LocationRef::local("/tmp/stale-location-preview.txt");
 
         let mock = MockPreviewProvider::slow(text_preview(), 50);
         let (cmd_tx, evt_rx, _cache) = spawn_previewer(mock, registry);
@@ -70,7 +70,7 @@ mod stale_event_tests {
 
         cmd_tx
             .send(PreviewCommand::Generate {
-                location: LocationRef::from_location(&location),
+                location: location.clone(),
                 options: None,
                 event_mode: PreviewEventMode::Location,
                 session,
@@ -80,7 +80,7 @@ mod stale_event_tests {
         tokio::task::yield_now().await;
         cmd_tx
             .send(PreviewCommand::Generate {
-                location: LocationRef::from_location(&location),
+                location,
                 options: None,
                 event_mode: PreviewEventMode::Location,
                 session,

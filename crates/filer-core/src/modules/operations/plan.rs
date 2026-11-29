@@ -5,11 +5,11 @@
 //! outlive the filesystem state that passed admission.
 //!
 //! ```
-//! use filer_core::{Command, Location, LocationRef, OperationId, RequestId};
+//! use filer_core::{Command, LocationRef, OperationId, RequestId};
 //! use filer_core::model::session::SessionId;
 //!
 //! let create = Command::CreateFolder {
-//!     parent: LocationRef::from_location(&Location::local("/tmp")),
+//!     parent: LocationRef::local("/tmp"),
 //!     name: "example".into(),
 //!     session: SessionId::DEFAULT,
 //!     request: RequestId::new(),

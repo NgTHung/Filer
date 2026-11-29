@@ -137,7 +137,7 @@ impl Watcher {
             }
         };
 
-        let key = LocationRef::from_location(&location);
+        let key = LocationRef::from(&location);
         let subscription = WatchSubscription {
             session: session_id,
             event_mode,
@@ -209,7 +209,7 @@ impl Watcher {
             }
         };
 
-        let key = LocationRef::from_location(&location);
+        let key = LocationRef::from(&location);
         if let Some((_, mut entry)) = self.watches.remove_sync(&key) {
             match scope {
                 UnwatchScope::Session(session_id) => {

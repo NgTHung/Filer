@@ -5,7 +5,7 @@ use std::time::Duration;
 use filer_core::model::session::SessionId;
 use filer_core::modules::operations::OperationsModule;
 use filer_core::{
-    Capabilities, Command, CoreError, ErrorCode, Event, FilerCore, FsProvider, LocalFs, Location,
+    Capabilities, Command, CoreError, ErrorCode, Event, FilerCore, FsProvider, LocalFs,
     LocationRef, NodeEntry, OperationId, ProviderCx, RequestId,
 };
 use tokio::time::timeout;
@@ -40,7 +40,7 @@ async fn isolated_case(name: &str) -> Option<tempfile::TempDir> {
 }
 
 fn local_ref(path: &Path) -> LocationRef {
-    LocationRef::from_location(&Location::local(path))
+    LocationRef::local(path)
 }
 
 async fn transfer(sources: &[&Path], destination: &Path, moving: bool) -> Event {

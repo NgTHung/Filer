@@ -136,7 +136,7 @@ async fn session_destruction_waits_for_watch_cleanup() {
     core.load(WatchModule::new(provider.clone()));
     let session = core.sessions().create_session(core.event_sender());
     let root = tempfile::tempdir().unwrap();
-    let location = LocationRef::from_location(&Location::local(root.path()));
+    let location = LocationRef::local(root.path());
     core.send(Command::Watch {
         location,
         session,
@@ -194,7 +194,7 @@ async fn test_watch_location_emits_location_event_and_refresh_invalidation() {
     let provider = Arc::new(TestWatchProvider::default());
     let temp_dir = TempDir::new().unwrap();
     let location = Location::local(temp_dir.path().to_path_buf());
-    let location_ref = LocationRef::from_location(&location);
+    let location_ref = LocationRef::from(&location);
 
     let watcher = Watcher::with_refresh(cmd_rx, evt_tx, registry.clone(), provider.clone(), nav_tx);
     let handle = tokio::spawn(async move {
@@ -250,7 +250,7 @@ async fn test_watch_location_subscriptions_share_provider_entry() {
     let provider = Arc::new(TestWatchProvider::default());
     let temp_dir = TempDir::new().unwrap();
     let path = temp_dir.path().to_path_buf();
-    let location = LocationRef::from_location(&Location::local(path.clone()));
+    let location = LocationRef::local(&path);
 
     let watcher = Watcher::new(cmd_rx, evt_tx, registry, provider.clone());
     let handle = tokio::spawn(async move {
@@ -378,10 +378,7 @@ async fn test_watch_command() {
     });
 
     cmd_tx
-        .send(location_watch(
-            LocationRef::from_location(&Location::local(test_path.clone())),
-            SessionId(1),
-        ))
+        .send(location_watch(LocationRef::local(&test_path), SessionId(1)))
         .unwrap();
     sleep(Duration::from_millis(100)).await;
 
@@ -432,10 +429,7 @@ async fn test_unwatch_command() {
 
     // Start watching
     cmd_tx
-        .send(location_watch(
-            LocationRef::from_location(&Location::local(test_path.clone())),
-            SessionId(1),
-        ))
+        .send(location_watch(LocationRef::local(&test_path), SessionId(1)))
         .unwrap();
     sleep(Duration::from_millis(100)).await;
 
@@ -451,9 +445,7 @@ async fn test_unwatch_command() {
 
     // Unwatch
     cmd_tx
-        .send(unwatch_location(LocationRef::from_location(
-            &Location::local(test_path.clone()),
-        )))
+        .send(unwatch_location(LocationRef::local(&test_path)))
         .unwrap();
     sleep(Duration::from_millis(100)).await;
 
@@ -488,10 +480,7 @@ async fn test_fs_changed_create() {
     });
 
     cmd_tx
-        .send(location_watch(
-            LocationRef::from_location(&Location::local(test_path.clone())),
-            SessionId(1),
-        ))
+        .send(location_watch(LocationRef::local(&test_path), SessionId(1)))
         .unwrap();
     sleep(Duration::from_millis(100)).await;
 
@@ -540,10 +529,7 @@ async fn test_fs_changed_modify() {
     });
 
     cmd_tx
-        .send(location_watch(
-            LocationRef::from_location(&Location::local(test_path.clone())),
-            SessionId(1),
-        ))
+        .send(location_watch(LocationRef::local(&test_path), SessionId(1)))
         .unwrap();
     sleep(Duration::from_millis(100)).await;
 
@@ -594,10 +580,7 @@ async fn test_fs_changed_delete() {
     });
 
     cmd_tx
-        .send(location_watch(
-            LocationRef::from_location(&Location::local(test_path.clone())),
-            SessionId(1),
-        ))
+        .send(location_watch(LocationRef::local(&test_path), SessionId(1)))
         .unwrap();
     sleep(Duration::from_millis(100)).await;
 
@@ -644,10 +627,7 @@ async fn test_debouncing_rapid_changes() {
     });
 
     cmd_tx
-        .send(location_watch(
-            LocationRef::from_location(&Location::local(test_path.clone())),
-            SessionId(1),
-        ))
+        .send(location_watch(LocationRef::local(&test_path), SessionId(1)))
         .unwrap();
     sleep(Duration::from_millis(100)).await;
 
@@ -698,16 +678,10 @@ async fn test_unwatch_session() {
 
     // Watch two directories with same session
     cmd_tx
-        .send(location_watch(
-            LocationRef::from_location(&Location::local(path1.clone())),
-            SessionId(1),
-        ))
+        .send(location_watch(LocationRef::local(&path1), SessionId(1)))
         .unwrap();
     cmd_tx
-        .send(location_watch(
-            LocationRef::from_location(&Location::local(path2.clone())),
-            SessionId(1),
-        ))
+        .send(location_watch(LocationRef::local(&path2), SessionId(1)))
         .unwrap();
     sleep(Duration::from_millis(100)).await;
 
@@ -755,16 +729,10 @@ async fn test_multiple_sessions_watching_same_path() {
 
     // Two sessions watch the same path
     cmd_tx
-        .send(location_watch(
-            LocationRef::from_location(&Location::local(test_path.clone())),
-            SessionId(1),
-        ))
+        .send(location_watch(LocationRef::local(&test_path), SessionId(1)))
         .unwrap();
     cmd_tx
-        .send(location_watch(
-            LocationRef::from_location(&Location::local(test_path.clone())),
-            SessionId(2),
-        ))
+        .send(location_watch(LocationRef::local(&test_path), SessionId(2)))
         .unwrap();
     sleep(Duration::from_millis(100)).await;
 
@@ -822,10 +790,7 @@ async fn test_watch_subdirectories() {
     });
 
     cmd_tx
-        .send(location_watch(
-            LocationRef::from_location(&Location::local(test_path.clone())),
-            SessionId(1),
-        ))
+        .send(location_watch(LocationRef::local(&test_path), SessionId(1)))
         .unwrap();
     sleep(Duration::from_millis(100)).await;
 
@@ -858,7 +823,7 @@ async fn test_watcher_refresh_sink_invalidates_once_per_watched_location() {
     let provider = Arc::new(TestWatchProvider::default());
     let temp_dir = TempDir::new().unwrap();
     let test_path = temp_dir.path().to_path_buf();
-    let test_location = LocationRef::from_location(&Location::local(test_path.clone()));
+    let test_location = LocationRef::local(&test_path);
     let watcher = Watcher::with_refresh(cmd_rx, evt_tx, registry.clone(), provider.clone(), nav_tx);
     let handle = tokio::spawn(async move {
         watcher.run().await;
@@ -912,7 +877,7 @@ async fn test_watcher_refresh_sink_invalidates_for_delete_and_rename() {
     let provider = Arc::new(TestWatchProvider::default());
     let temp_dir = TempDir::new().unwrap();
     let test_path = temp_dir.path().to_path_buf();
-    let test_location = LocationRef::from_location(&Location::local(test_path.clone()));
+    let test_location = LocationRef::local(&test_path);
     let watcher = Watcher::with_refresh(cmd_rx, evt_tx, registry.clone(), provider.clone(), nav_tx);
     let handle = tokio::spawn(async move {
         watcher.run().await;
@@ -969,7 +934,7 @@ async fn test_watcher_refresh_sink_ignores_unrelated_sibling_paths() {
 
     cmd_tx
         .send(location_watch(
-            LocationRef::from_location(&Location::local(watched_path.clone())),
+            LocationRef::local(&watched_path),
             SessionId(1),
         ))
         .unwrap();

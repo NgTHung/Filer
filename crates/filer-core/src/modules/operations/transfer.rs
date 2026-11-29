@@ -8,8 +8,8 @@
 //! use filer_core::modules::operations::operator::{OperationEventMode, OpsCommand};
 //! use filer_core::{Location, LocationRef, OperationId, RequestId};
 //!
-//! let source = LocationRef::from_location(&Location::local("/tmp/source"));
-//! let destination = LocationRef::from_location(&Location::local("/tmp/destination"));
+//! let source = LocationRef::local("/tmp/source");
+//! let destination = LocationRef::local("/tmp/destination");
 //! let command = OpsCommand::Copy {
 //!     sources: vec![source],
 //!     destination,

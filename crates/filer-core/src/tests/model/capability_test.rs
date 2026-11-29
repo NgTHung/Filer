@@ -25,10 +25,9 @@ fn capabilities(write: bool, watch: bool) -> Capabilities {
 #[test]
 fn direct_local_watch_supported_when_provider_can_watch() {
     let registry = NodeRegistry::new();
-    let location = Location::local("/tmp/watchable");
 
     let capability = watch_capability_for_location(
-        &LocationRef::from_location(&location),
+        &LocationRef::local("/tmp/watchable"),
         &registry,
         capabilities(false, true),
     )
@@ -44,10 +43,9 @@ fn direct_local_watch_supported_when_provider_can_watch() {
 #[test]
 fn direct_local_watch_reports_unsupported_when_provider_cannot_watch() {
     let registry = NodeRegistry::new();
-    let location = Location::local("/tmp/not-watchable");
 
     let capability = watch_capability_for_location(
-        &LocationRef::from_location(&location),
+        &LocationRef::local("/tmp/not-watchable"),
         &registry,
         capabilities(false, false),
     )
@@ -65,10 +63,9 @@ fn direct_local_watch_reports_unsupported_when_provider_cannot_watch() {
 #[test]
 fn direct_local_operation_supported_when_provider_can_write() {
     let registry = NodeRegistry::new();
-    let location = Location::local("/tmp/writable");
 
     let capability = operation_capability_for_location(
-        &LocationRef::from_location(&location),
+        &LocationRef::local("/tmp/writable"),
         OperationKind::CreateFile,
         &registry,
         capabilities(true, false),
@@ -98,10 +95,9 @@ fn direct_local_operation_supported_when_provider_can_write() {
 #[test]
 fn direct_local_operation_reports_unsupported_when_provider_cannot_write() {
     let registry = NodeRegistry::new();
-    let location = Location::local("/tmp/read-only");
 
     let capability = operation_capability_for_location(
-        &LocationRef::from_location(&location),
+        &LocationRef::local("/tmp/read-only"),
         OperationKind::Delete,
         &registry,
         capabilities(false, false),

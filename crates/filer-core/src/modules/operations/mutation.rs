@@ -8,7 +8,7 @@
 //! use filer_core::modules::operations::operator::{OperationEventMode, OpsCommand};
 //! use filer_core::{Location, LocationRef, OperationId, RequestId};
 //!
-//! let target = LocationRef::from_location(&Location::local("/tmp/example"));
+//! let target = LocationRef::local("/tmp/example");
 //! let command = OpsCommand::Delete {
 //!     targets: vec![target],
 //!     trash: false,

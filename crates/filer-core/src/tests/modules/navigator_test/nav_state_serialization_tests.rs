@@ -15,13 +15,12 @@ mod nav_state_serialization_tests {
 
     #[test]
     fn test_nav_state_serializable_with_location_identity() {
-        let current = Location::local("/tmp/nav-state");
         let selected = vec![
-            LocationRef::from_location(&Location::local("/tmp/one")),
-            LocationRef::from_location(&Location::local("/tmp/two")),
+            LocationRef::local("/tmp/one"),
+            LocationRef::local("/tmp/two"),
         ];
         let state = NavState {
-            current: Some(LocationRef::from_location(&current)),
+            current: Some(LocationRef::local("/tmp/nav-state")),
             can_back: true,
             can_forward: false,
             can_up: true,

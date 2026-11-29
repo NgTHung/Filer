@@ -19,7 +19,7 @@ async fn create_session(core: &FilerCore, events: &flume::Receiver<Event>) -> Se
 }
 
 fn local_ref(path: &Path) -> LocationRef {
-    LocationRef::from_location(&Location::local(path))
+    LocationRef::local(path)
 }
 
 async fn terminal_event(events: &flume::Receiver<Event>) -> Event {
@@ -281,9 +281,11 @@ async fn invalid_command_targets_report_the_supplied_correlation() {
     let events = core.event_receiver();
     let session = create_session(&core, &events).await;
     let unresolved = LocationRef::Id(Location::local(root.path()).id());
-    let unsupported = LocationRef::from_location(&Location::new(
-        LocationDescriptor::provider_profile("remote", "missing", root.path()),
-    ));
+    let unsupported = LocationRef::from(&Location::new(LocationDescriptor::provider_profile(
+        "remote",
+        "missing",
+        root.path(),
+    )));
 
     for (command, code) in [
         (

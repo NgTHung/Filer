@@ -10,7 +10,7 @@
 //!
 //! let location = Location::local("/tmp/report.txt");
 //! let entry = NodeEntry::from_location_ref(
-//!     LocationRef::from_location(&location),
+//!     LocationRef::from(&location),
 //!     "report.txt",
 //!     NodeKind::File { extension: Some("txt".to_string()) },
 //! );
@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use crate::CoreError;
-use crate::model::location::{Location, LocationRef};
+use crate::model::location::LocationRef;
 
 /// Location-native node row for provider, directory, and search results.
 ///
@@ -83,17 +83,14 @@ impl NodeEntry {
             .and_then(|name| name.to_str())
             .unwrap_or("")
             .to_string();
+        let kind = kind_from_metadata(&meta, &path);
         Ok(Self {
             size: meta.len(),
             modified: meta.modified().ok(),
             created: meta.created().ok(),
             accessed: meta.accessed().ok(),
             meta: meta_for_path(&meta, &name),
-            ..Self::from_location_ref(
-                LocationRef::from_location(&Location::local(path.clone())),
-                name,
-                kind_from_metadata(&meta, &path),
-            )
+            ..Self::from_location_ref(LocationRef::local(path), name, kind)
         })
     }
 
@@ -104,16 +101,13 @@ impl NodeEntry {
             .and_then(|name| name.to_str())
             .unwrap_or("")
             .to_string();
+        let kind = kind_from_file_type(&file_type, &path);
         Self {
             meta: NodeMeta {
                 hidden: is_hidden_name(&name),
                 ..NodeMeta::default()
             },
-            ..Self::from_location_ref(
-                LocationRef::from_location(&Location::local(path.clone())),
-                name,
-                kind_from_file_type(&file_type, &path),
-            )
+            ..Self::from_location_ref(LocationRef::local(path), name, kind)
         }
     }
 

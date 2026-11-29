@@ -6,7 +6,7 @@ use std::time::Duration;
 use filer_core::model::session::SessionId;
 use filer_core::modules::operations::OperationsModule;
 use filer_core::{
-    Capabilities, Command, CoreError, Event, FilerCore, FsProvider, LocalFs, Location, LocationRef,
+    Capabilities, Command, CoreError, Event, FilerCore, FsProvider, LocalFs, LocationRef,
     NodeEntry, OperationId, ProviderCx, RequestId,
 };
 use tokio::sync::Barrier;
@@ -140,7 +140,7 @@ pub fn core(provider: Arc<CopyGate>) -> (FilerCore, flume::Receiver<Event>) {
 }
 
 pub fn local_ref(path: &Path) -> LocationRef {
-    LocationRef::from_location(&Location::local(path))
+    LocationRef::local(path)
 }
 
 pub fn copy(session: SessionId, sources: &[&Path], destination: &Path) -> Command {

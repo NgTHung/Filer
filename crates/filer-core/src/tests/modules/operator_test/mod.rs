@@ -414,7 +414,7 @@ fn spawn_operator_with_cache(
 }
 
 fn local_ref(path: impl Into<PathBuf>) -> LocationRef {
-    LocationRef::from_location(&Location::local(path.into()))
+    LocationRef::local(path)
 }
 
 /// Collect all events until a Location-native OperationComplete or Error is received.

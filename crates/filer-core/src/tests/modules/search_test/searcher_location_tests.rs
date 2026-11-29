@@ -1,7 +1,7 @@
 #[cfg(test)]
 mod searcher_location_tests {
     use super::*;
-    use crate::model::location::{Location, LocationDescriptor, LocationId, LocationRef};
+    use crate::model::location::{LocationDescriptor, LocationId, LocationRef};
 
     #[tokio::test]
     async fn test_search_location_emits_entry_results() {
@@ -16,11 +16,10 @@ mod searcher_location_tests {
 
         let session = SessionId::new();
         let request = RequestId::new();
-        let location = Location::local("/root");
         cmd_tx
             .send(SearchCommand::Search {
                 query: SearchQuery::parse("found").unwrap(),
-                root: LocationRef::from_location(&location),
+                root: LocationRef::local("/root"),
                 event_mode: SearchEventMode::Location,
                 session,
                 request,

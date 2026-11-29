@@ -201,7 +201,7 @@ impl Scanner {
         self.dispatch_scan_with_location(
             ScanTarget {
                 path,
-                parent_location: LocationRef::from_location(&location),
+                parent_location: LocationRef::from(&location),
                 parent_location_id: Some(location.id()),
             },
             session,
@@ -226,7 +226,7 @@ impl Scanner {
         let active_scans = self.active_scans.clone();
         let latest_scans = self.latest_scans.clone();
         let descriptor = location.descriptor().clone();
-        let parent = LocationRef::from_location(&location);
+        let parent = LocationRef::from(&location);
         let work = self.work.clone();
 
         let _ = self.latest_scans.remove_sync(&session);

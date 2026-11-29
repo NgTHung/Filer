@@ -3,7 +3,7 @@
 //! Lists the first page of a directory through the public command and event
 //! API. Pass a directory path, or omit it to list the current directory.
 
-use filer_core::{Command, Event, FilerCore, Location, LocationRef, RequestId};
+use filer_core::{Command, Event, FilerCore, LocationRef, RequestId};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -25,7 +25,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let request = RequestId::new();
     core.send(Command::Navigate {
-        location: LocationRef::from_location(&Location::local(path)),
+        location: LocationRef::local(path),
         session,
         request,
     })?;

@@ -267,9 +267,8 @@ pub(crate) fn entry_for_location(location: Location, child: ArchiveChild) -> Nod
     let display_path = location.descriptor().display_path();
     let kind = kind_for_child(&child);
     let size = child.size;
-    let entry =
-        NodeEntry::from_location_ref(LocationRef::from_location(&location), child.name, kind)
-            .with_size(size);
+    let entry = NodeEntry::from_location_ref(LocationRef::from(&location), child.name, kind)
+        .with_size(size);
     let navigable = child.is_dir || is_zip_path(&child.path);
     entry
         .with_display_path(display_path)

@@ -6,11 +6,10 @@
 //!
 //! ```
 //! use filer_core::model::session::SessionId;
-//! use filer_core::{Command, Location, LocationRef, RequestId, WireCommand};
+//! use filer_core::{Command, LocationRef, RequestId, WireCommand};
 //!
-//! let location = Location::local("/tmp");
 //! let wire = WireCommand::Navigate {
-//!     location: LocationRef::from_location(&location),
+//!     location: LocationRef::local("/tmp"),
 //!     session: SessionId::DEFAULT,
 //!     request: RequestId::new(),
 //! };

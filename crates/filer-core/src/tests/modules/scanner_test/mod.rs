@@ -2,7 +2,7 @@ use crate::errors::CoreError;
 use crate::model::directory::{
     DirectoryCursor, DirectoryPageRequest, DirectoryPageResult, DirectoryPageState,
 };
-use crate::model::location::{Location, LocationRef};
+use crate::model::location::LocationRef;
 use crate::model::node::{NodeEntry, NodeKind, NodeMeta};
 use crate::tests::fixtures::{local_file_node, local_node_entry};
 use crate::vfs::listing_stream::{DirectoryStream, ListingBatch};
@@ -21,7 +21,7 @@ fn make_file(name: &str, path: &str, size: u64, hidden: bool) -> NodeEntry {
 }
 
 fn location_ref(path: impl Into<PathBuf>) -> LocationRef {
-    LocationRef::from_location(&Location::local(path))
+    LocationRef::local(path)
 }
 
 fn _make_file_with_ext(name: &str, path: &str, ext: Option<&str>, size: u64) -> NodeEntry {

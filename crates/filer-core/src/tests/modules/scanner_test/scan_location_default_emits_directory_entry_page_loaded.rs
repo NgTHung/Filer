@@ -11,10 +11,9 @@
         tokio::spawn(async move { scanner.run().await });
 
         let session = SessionId::new();
-        let location = Location::local("/tmp/location-page");
         cmd_tx
             .send(ScanCommand::ScanLocation {
-                location: LocationRef::from_location(&location),
+                location: LocationRef::local("/tmp/location-page"),
                 session,
                 pipeline: default_pipeline(),
                 load: crate::DirectoryLoadOptions::default(),

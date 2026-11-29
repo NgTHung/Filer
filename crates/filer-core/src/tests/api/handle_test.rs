@@ -24,7 +24,7 @@ mod handle_tests {
     use crate::api::events::Event;
     use crate::api::handle::FilerCore;
     use crate::api::module::{Module, ModuleContext};
-    use crate::model::location::{Location, LocationRef};
+    use crate::model::location::LocationRef;
     use crate::model::progress::{
         ProgressPhase, ProgressScope, ProgressSnapshot, ProgressStatus, ProgressUnit,
     };
@@ -150,7 +150,7 @@ mod handle_tests {
 
         // Now send a Navigate command using the valid session
         core.send(Command::Navigate {
-            location: LocationRef::from_location(&Location::local("/tmp")),
+            location: LocationRef::local("/tmp"),
             session: session_id,
             request: crate::model::request::RequestId::new(),
         })
@@ -181,7 +181,7 @@ mod handle_tests {
         // Send a command with a completely bogus session (no Handshake first)
         let bogus = SessionId::new();
         core.send(Command::Navigate {
-            location: LocationRef::from_location(&Location::local("/tmp")),
+            location: LocationRef::local("/tmp"),
             session: bogus,
             request: crate::model::request::RequestId::new(),
         })

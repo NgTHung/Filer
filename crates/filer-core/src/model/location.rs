@@ -298,10 +298,7 @@ impl LocationRef {
     }
 
     pub fn from_location(location: &Location) -> Self {
-        Self::Full {
-            id: location.id(),
-            descriptor: location.descriptor().clone(),
-        }
+        Self::from(location)
     }
 
     pub fn id(&self) -> Option<LocationId> {
@@ -340,7 +337,10 @@ impl From<&Location> for LocationRef {
     /// assert_eq!(reference.id(), Some(location.id()));
     /// ```
     fn from(location: &Location) -> Self {
-        Self::from_location(location)
+        Self::Full {
+            id: location.id(),
+            descriptor: location.descriptor().clone(),
+        }
     }
 }
 

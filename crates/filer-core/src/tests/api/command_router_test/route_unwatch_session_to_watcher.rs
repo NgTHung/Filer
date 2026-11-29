@@ -23,7 +23,7 @@
         let harness = RouterTestHarness::new();
         let session = harness.create_valid_session();
         let location = Location::local("/tmp/location-api-test/preview.txt");
-        let location_ref = LocationRef::from_location(&location);
+        let location_ref = LocationRef::from(&location);
         let request = RequestId::new();
 
         harness
@@ -83,7 +83,7 @@
         let harness = RouterTestHarness::new();
         let session = harness.create_valid_session();
         let location = Location::local("/tmp/location-api-test/document.pdf");
-        let location_ref = LocationRef::from_location(&location);
+        let location_ref = LocationRef::from(&location);
         let request = RequestId::new();
 
         harness
@@ -120,7 +120,7 @@
         let harness = RouterTestHarness::new();
         let session = harness.create_valid_session();
         let location = Location::local("/tmp/location-api-test/music.mp3");
-        let location_ref = LocationRef::from_location(&location);
+        let location_ref = LocationRef::from(&location);
         let request = RequestId::new();
 
         harness
@@ -183,8 +183,8 @@
     async fn test_route_location_write_commands_to_operator() {
         let harness = RouterTestHarness::new();
         let session = harness.create_valid_session();
-        let src = LocationRef::from_location(&Location::local("/a/file.txt"));
-        let dst = LocationRef::from_location(&Location::local("/b"));
+        let src = LocationRef::local("/a/file.txt");
+        let dst = LocationRef::local("/b");
         let request = RequestId::new();
         let operation = OperationId::new();
 
@@ -227,7 +227,7 @@
         let session = SessionId::new();
         let request = RequestId::new();
         let operation = OperationId::new();
-        let location = LocationRef::from_location(&Location::local("/tmp/file.txt"));
+        let location = LocationRef::local("/tmp/file.txt");
 
         let copy = Command::Copy {
             sources: vec![location.clone()],
@@ -266,14 +266,14 @@
 
         harness
             .send(Command::Navigate {
-                location: LocationRef::from_location(&Location::local("/a")),
+                location: LocationRef::local("/a"),
                 session: session_a,
                 request: RequestId::new(),
             })
             .await;
         harness
             .send(Command::Navigate {
-                location: LocationRef::from_location(&Location::local("/b")),
+                location: LocationRef::local("/b"),
                 session: session_b,
                 request: RequestId::new(),
             })
@@ -287,7 +287,7 @@
         match cmd1 {
             NavCommand::NavigateToLocation { session, location, .. } => {
                 assert_eq!(session, session_a);
-                assert_eq!(location, LocationRef::from_location(&Location::local("/a")));
+                assert_eq!(location, LocationRef::local("/a"));
             }
             other => panic!("Expected NavigateToLocation, got {:?}", other),
         }
@@ -300,7 +300,7 @@
         match cmd2 {
             NavCommand::NavigateToLocation { session, location, .. } => {
                 assert_eq!(session, session_b);
-                assert_eq!(location, LocationRef::from_location(&Location::local("/b")));
+                assert_eq!(location, LocationRef::local("/b"));
             }
             other => panic!("Expected NavigateToLocation, got {:?}", other),
         }
@@ -315,7 +315,7 @@
         // Session A navigates
         harness
             .send(Command::Navigate {
-                location: LocationRef::from_location(&Location::local("/home/a")),
+                location: LocationRef::local("/home/a"),
                 session: session_a,
                 request: RequestId::new(),
             })
@@ -325,7 +325,7 @@
         harness
             .send(Command::Search {
                 query: "find me".to_string(),
-                root: LocationRef::from_location(&Location::local("/search/root")),
+                root: LocationRef::local("/search/root"),
                 session: session_b,
                 request: RequestId::new(),
             })
@@ -366,21 +366,21 @@
         // Interleave commands from 3 sessions going to the same actor
         harness
             .send(Command::Navigate {
-                location: LocationRef::from_location(&Location::local("/s1")),
+                location: LocationRef::local("/s1"),
                 session: session_1,
                 request: RequestId::new(),
             })
             .await;
         harness
             .send(Command::Navigate {
-                location: LocationRef::from_location(&Location::local("/s2")),
+                location: LocationRef::local("/s2"),
                 session: session_2,
                 request: RequestId::new(),
             })
             .await;
         harness
             .send(Command::Navigate {
-                location: LocationRef::from_location(&Location::local("/s3")),
+                location: LocationRef::local("/s3"),
                 session: session_3,
                 request: RequestId::new(),
             })

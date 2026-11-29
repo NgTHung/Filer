@@ -9,7 +9,7 @@ use tokio::time::timeout;
 use crate::actors::Actor;
 use crate::api::events::Event;
 use crate::errors::CoreError;
-use crate::model::location::{Location, LocationRef};
+use crate::model::location::LocationRef;
 use crate::model::registry::NodeRegistry;
 use crate::model::request::RequestId;
 use crate::model::session::SessionId;

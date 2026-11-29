@@ -12,7 +12,7 @@ use rapidhash::fast::RandomState;
 use crate::actors::Actor;
 use crate::api::event_sink::EventSink;
 use crate::model::directory::DirectoryLoadOptions;
-use crate::model::location::{Location, LocationId, LocationRef, LocationRoute};
+use crate::model::location::{LocationId, LocationRef, LocationRoute};
 use crate::model::registry::NodeRegistry;
 use crate::model::request::RequestId;
 use crate::model::session::SessionId;
@@ -158,7 +158,7 @@ impl Navigator {
                     return;
                 }
 
-                let location_ref = LocationRef::from_location(&location);
+                let location_ref = LocationRef::from(&location);
                 let _ = self.location_cache.insert_async(location.id()).await;
                 self.sessions
                     .update_async(&session, |_, state| {
@@ -293,7 +293,7 @@ impl Navigator {
                         self.register
                             .resolve_location_ref(&location)
                             .ok()
-                            .map(|resolved| LocationRef::from_location(&resolved))
+                            .map(|resolved| LocationRef::from(&resolved))
                     })
                     .collect::<Vec<_>>();
                 self.sessions
@@ -348,7 +348,7 @@ impl Navigator {
             return None;
         };
         let parent = path.parent()?.to_path_buf();
-        Some(LocationRef::from_location(&Location::local(parent)))
+        Some(LocationRef::local(parent))
     }
 
     fn trigger_current_scan(

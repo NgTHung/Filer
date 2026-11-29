@@ -158,8 +158,8 @@ mod navigator_state_tests {
     #[test]
     fn test_selection_is_location_keyed_and_sorted() {
         let mut state = NavigatorState::new();
-        let first = LocationRef::from_location(&Location::local("/tmp/selection-first"));
-        let second = LocationRef::from_location(&Location::local("/tmp/selection-second"));
+        let first = LocationRef::local("/tmp/selection-first");
+        let second = LocationRef::local("/tmp/selection-second");
         state.selected.insert(
             Location::local("/tmp/selection-second").id(),
             second.clone(),

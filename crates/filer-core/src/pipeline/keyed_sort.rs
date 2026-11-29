@@ -11,13 +11,12 @@
 //! use filer_core::model::node::NodeKind;
 //! use filer_core::pipeline::sort::{SortBy, SortField, SortOrder};
 //! use filer_core::pipeline::{PipelineData, Stage};
-//! use filer_core::{Location, LocationRef, NodeEntry};
+//! use filer_core::{LocationRef, NodeEntry};
 //!
 //! let rows = ["file10", "file2"]
 //!     .map(|name| {
-//!         let location = Location::local(format!("/docs/{name}"));
 //!         NodeEntry::from_location_ref(
-//!             LocationRef::from_location(&location),
+//!             LocationRef::local(format!("/docs/{name}")),
 //!             name,
 //!             NodeKind::File { extension: None },
 //!         )

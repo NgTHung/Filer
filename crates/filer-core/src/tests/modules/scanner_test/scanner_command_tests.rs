@@ -1,15 +1,14 @@
 #[cfg(test)]
 mod scanner_command_tests {
-    use std::path::PathBuf;
 
     use crate::{
-        Location, LocationRef, model::session, modules::scan::scanner::ScanCommand,
+        LocationRef, model::session, modules::scan::scanner::ScanCommand,
     };
 
     #[test]
     fn test_scan_command_clone() {
         let session = session::SessionId::new();
-        let location = LocationRef::from_location(&Location::local(PathBuf::from("/test")));
+        let location = LocationRef::local("/test");
         let cmd = ScanCommand::ScanLocation {
             location: location.clone(),
             pipeline: crate::pipeline::PipelineConfig {
@@ -52,7 +51,7 @@ mod scanner_command_tests {
     fn test_scan_command_debug() {
         let session = session::SessionId::new();
         let cmd = ScanCommand::ScanLocation {
-            location: LocationRef::from_location(&Location::local(PathBuf::from("/test/path"))),
+            location: LocationRef::local("/test/path"),
             pipeline: crate::pipeline::PipelineConfig {
                 sort: None,
                 filter: None,
@@ -72,7 +71,7 @@ mod scanner_command_tests {
     fn test_refresh_location_command_carries_location_ref() {
         let session = session::SessionId::new();
         let location =
-            LocationRef::from_location(&Location::local(PathBuf::from("/test/refresh")));
+            LocationRef::local("/test/refresh");
         let cmd = ScanCommand::RefreshLocation {
             location: location.clone(),
             pipeline: crate::pipeline::PipelineConfig {

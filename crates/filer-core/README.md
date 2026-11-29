@@ -26,7 +26,7 @@ Errors arrive as `Event::Error` with a stable `ErrorCode` for branching, a displ
 This example lists the first page of a directory. It lives in [`examples/navigate.rs`](examples/navigate.rs), so `cargo test` keeps it compiling.
 
 ```rust
-use filer_core::{Command, Event, FilerCore, Location, LocationRef, RequestId};
+use filer_core::{Command, Event, FilerCore, LocationRef, RequestId};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -48,7 +48,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let request = RequestId::new();
     core.send(Command::Navigate {
-        location: LocationRef::from_location(&Location::local(path)),
+        location: LocationRef::local(path),
         session,
         request,
     })?;

@@ -16,7 +16,7 @@ mod cache_tests {
 
         cmd_tx
             .send(PreviewCommand::Generate {
-                location: LocationRef::from_location(&Location::local(path.clone())),
+                location: LocationRef::local(&path),
                 options: None,
                 event_mode: PreviewEventMode::Location,
                 session,
@@ -44,7 +44,7 @@ mod cache_tests {
 
         cmd_tx
             .send(PreviewCommand::Generate {
-                location: LocationRef::from_location(&Location::local(path)),
+                location: LocationRef::local(path),
                 options: None,
                 event_mode: PreviewEventMode::Location,
                 session,
@@ -62,7 +62,6 @@ mod cache_tests {
         let registry = NodeRegistry::new();
         let session = SessionId::new();
         let path = PathBuf::from("/tmp/location-cached.txt");
-        let location = Location::local(path.clone());
 
         let mock = MockPreviewProvider::instant(text_preview());
         let (cmd_tx, evt_rx, cache) = spawn_previewer(mock.clone(), registry);
@@ -71,7 +70,7 @@ mod cache_tests {
 
         cmd_tx
             .send(PreviewCommand::Generate {
-                location: LocationRef::from_location(&location),
+                location: LocationRef::local(&path),
                 options: None,
                 event_mode: PreviewEventMode::Location,
                 session,

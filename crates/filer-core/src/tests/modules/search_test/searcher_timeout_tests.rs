@@ -17,7 +17,7 @@ mod searcher_timeout_tests {
         cmd_tx
             .send(SearchCommand::Search {
                 query: SearchQuery::parse("a").unwrap(),
-                root: LocationRef::from_location(&Location::local(PathBuf::from("/slow"))),
+                root: LocationRef::local("/slow"),
                 event_mode: SearchEventMode::Location,
                 session,
                 request,

@@ -57,7 +57,7 @@ mod cancel_tests {
 
         cmd_tx
             .send(PreviewCommand::Generate {
-                location: LocationRef::from_location(&Location::local(path)),
+                location: LocationRef::local(path),
                 options: None,
                 event_mode: PreviewEventMode::Location,
                 session,
@@ -94,14 +94,13 @@ mod cancel_tests {
     async fn test_cancel_location_preview_prevents_event_emission() {
         let registry = NodeRegistry::new();
         let session = SessionId::new();
-        let location = Location::local("/tmp/slow-location.txt");
 
         let mock = MockPreviewProvider::slow(text_preview(), 200);
         let (cmd_tx, evt_rx, _cache) = spawn_previewer(mock, registry);
 
         cmd_tx
             .send(PreviewCommand::Generate {
-                location: LocationRef::from_location(&location),
+                location: LocationRef::local("/tmp/slow-location.txt"),
                 options: None,
                 event_mode: PreviewEventMode::Location,
                 session,
@@ -151,7 +150,7 @@ mod cancel_tests {
 
         cmd_tx
             .send(PreviewCommand::Generate {
-                location: LocationRef::from_location(&Location::local(path.clone())),
+                location: LocationRef::local(&path),
                 options: None,
                 event_mode: PreviewEventMode::Location,
                 session,
@@ -161,7 +160,7 @@ mod cancel_tests {
         tokio::task::yield_now().await;
         cmd_tx
             .send(PreviewCommand::Generate {
-                location: LocationRef::from_location(&Location::local(path)),
+                location: LocationRef::local(path),
                 options: None,
                 event_mode: PreviewEventMode::Location,
                 session,
@@ -195,7 +194,7 @@ mod cancel_tests {
     async fn test_generate_location_rapid_reissue_then_cancel_cancels_fresh_preview() {
         let registry = NodeRegistry::new();
         let session = SessionId::new();
-        let location = Location::local("/tmp/rapid-location-preview.txt");
+        let location = LocationRef::local("/tmp/rapid-location-preview.txt");
         let stale_request = RequestId::new();
         let fresh_request = RequestId::new();
 
@@ -209,7 +208,7 @@ mod cancel_tests {
 
         cmd_tx
             .send(PreviewCommand::Generate {
-                location: LocationRef::from_location(&location),
+                location: location.clone(),
                 options: None,
                 event_mode: PreviewEventMode::Location,
                 session,
@@ -219,7 +218,7 @@ mod cancel_tests {
         tokio::task::yield_now().await;
         cmd_tx
             .send(PreviewCommand::Generate {
-                location: LocationRef::from_location(&location),
+                location,
                 options: None,
                 event_mode: PreviewEventMode::Location,
                 session,
@@ -272,7 +271,7 @@ mod cancel_tests {
 
         cmd_tx
             .send(PreviewCommand::Generate {
-                location: LocationRef::from_location(&Location::local(path)),
+                location: LocationRef::local(path),
                 options: None,
                 event_mode: PreviewEventMode::Location,
                 session,
@@ -309,7 +308,7 @@ mod cancel_tests {
 
         cmd_tx
             .send(PreviewCommand::LoadExtendedMetadata {
-                location: LocationRef::from_location(&Location::local(path)),
+                location: LocationRef::local(path),
                 event_mode: PreviewEventMode::Location,
                 session,
                 request: RequestId::new(),
@@ -336,7 +335,6 @@ mod cancel_tests {
     async fn test_cancel_extended_metadata_location_interrupts_blocked_provider_read() {
         let registry = NodeRegistry::new();
         let session = SessionId::new();
-        let location = Location::local("/tmp/context-location-metadata.txt");
 
         let provider = Arc::new(RecordingProvider {
             read_header_saw_cancel: Arc::new(Mutex::new(false)),
@@ -353,7 +351,7 @@ mod cancel_tests {
 
         cmd_tx
             .send(PreviewCommand::LoadExtendedMetadata {
-                location: LocationRef::from_location(&location),
+                location: LocationRef::local("/tmp/context-location-metadata.txt"),
                 event_mode: PreviewEventMode::Location,
                 session,
                 request: RequestId::new(),
@@ -398,7 +396,7 @@ mod cancel_tests {
 
         cmd_tx
             .send(PreviewCommand::LoadMetadata {
-                location: LocationRef::from_location(&Location::local(path)),
+                location: LocationRef::local(path),
                 event_mode: PreviewEventMode::Location,
                 session,
                 request: RequestId::new(),
@@ -429,7 +427,6 @@ mod cancel_tests {
     async fn test_cancel_metadata_location_interrupts_blocked_provider_metadata() {
         let registry = NodeRegistry::new();
         let session = SessionId::new();
-        let location = Location::local("/tmp/basic-location-metadata.txt");
         let metadata_saw_cancel = Arc::new(Mutex::new(false));
 
         let provider = Arc::new(RecordingProvider {
@@ -447,7 +444,7 @@ mod cancel_tests {
 
         cmd_tx
             .send(PreviewCommand::LoadMetadata {
-                location: LocationRef::from_location(&location),
+                location: LocationRef::local("/tmp/basic-location-metadata.txt"),
                 event_mode: PreviewEventMode::Location,
                 session,
                 request: RequestId::new(),

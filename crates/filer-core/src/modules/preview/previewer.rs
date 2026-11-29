@@ -230,7 +230,7 @@ impl Previewer {
                 return None;
             }
         };
-        let location_ref = LocationRef::from_location(&location);
+        let location_ref = LocationRef::from(&location);
         match location.route() {
             LocationRoute::DirectPath { path } => Some((location_ref, path)),
             route @ (LocationRoute::Segmented { .. }

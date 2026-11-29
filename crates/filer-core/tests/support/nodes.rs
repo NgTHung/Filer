@@ -4,17 +4,17 @@
 //! equivalent rows cannot drift between actor and integration tests.
 //!
 //! ```
-//! use filer_core::{Location, LocationRef};
+//! use filer_core::LocationRef;
 //!
-//! let location = LocationRef::from_location(&Location::local("/test/readme.txt"));
+//! let location = LocationRef::local("/test/readme.txt");
 //! assert!(location.descriptor().is_some());
 //! ```
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+use super::core::LocationRef;
 use super::core::model::node::{NodeEntry, NodeKind, NodeMeta};
-use super::core::{Location, LocationRef};
 
 pub(crate) fn make_entry(
     path: impl Into<PathBuf>,
@@ -24,9 +24,8 @@ pub(crate) fn make_entry(
     modified: Option<std::time::SystemTime>,
     meta: NodeMeta,
 ) -> NodeEntry {
-    let location = Location::local(path);
     NodeEntry {
-        location: LocationRef::from_location(&location),
+        location: LocationRef::local(path),
         display_path: None,
         capabilities: super::core::NodeEntryCapabilities {
             read: true,

@@ -275,10 +275,9 @@
         tokio::spawn(async move { scanner.run().await });
 
         let session = SessionId::new();
-        let location = Location::local("/tmp/location-filter-page");
         cmd_tx
             .send(ScanCommand::ScanLocation {
-                location: LocationRef::from_location(&location),
+                location: LocationRef::local("/tmp/location-filter-page"),
                 session,
                 pipeline: PipelineConfig::default()
                     .filter(FilterConfig::only_extensions(vec!["rs".into()])),
@@ -314,11 +313,11 @@
 
         let pipeline =
             PipelineConfig::default().filter(FilterConfig::only_extensions(vec!["rs".into()]));
-        let location = Location::local("/tmp/location-filter-cursor");
+        let location = LocationRef::local("/tmp/location-filter-cursor");
         let session = SessionId::new();
         cmd_tx
             .send(ScanCommand::ScanLocation {
-                location: LocationRef::from_location(&location),
+                location: location.clone(),
                 session,
                 pipeline: pipeline.clone(),
                 load: crate::DirectoryLoadOptions::page(2),
@@ -339,7 +338,7 @@
 
         cmd_tx
             .send(ScanCommand::ScanLocation {
-                location: LocationRef::from_location(&location),
+                location,
                 session,
                 pipeline,
                 load: crate::DirectoryLoadOptions::page_after(2, cursor),
@@ -383,11 +382,11 @@
         let scanner = Scanner::new(cmd_rx, evt_tx, Arc::new(provider), registry);
         tokio::spawn(async move { scanner.run().await });
 
-        let location = Location::local("/tmp/location-filter-mismatch");
+        let location = LocationRef::local("/tmp/location-filter-mismatch");
         let first_session = SessionId::new();
         cmd_tx
             .send(ScanCommand::ScanLocation {
-                location: LocationRef::from_location(&location),
+                location: location.clone(),
                 session: first_session,
                 pipeline: PipelineConfig::default()
                     .filter(FilterConfig::only_extensions(vec!["rs".into()])),
@@ -402,7 +401,7 @@
         let request = RequestId::new();
         cmd_tx
             .send(ScanCommand::ScanLocation {
-                location: LocationRef::from_location(&location),
+                location,
                 session: second_session,
                 pipeline: PipelineConfig::default()
                     .filter(FilterConfig::exclude_extensions(vec!["tmp".into()])),
@@ -438,10 +437,9 @@
 
         let session = SessionId::new();
         let request = RequestId::new();
-        let location = Location::local("/tmp/location-scan");
         cmd_tx
             .send(ScanCommand::ScanLocation {
-                location: LocationRef::from_location(&location),
+                location: LocationRef::local("/tmp/location-scan"),
                 session,
                 pipeline: default_pipeline(),
                 load: snapshot_load(),

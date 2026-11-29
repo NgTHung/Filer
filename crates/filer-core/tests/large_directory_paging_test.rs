@@ -21,8 +21,8 @@ use async_trait::async_trait;
 use filer_core::modules::scan::ScanModule;
 use filer_core::{
     Capabilities, Command, CoreError, DirectoryLoadOptions, DirectoryStream, Event, FilerCore,
-    FsProvider, ListingBatch, ListingOptions, Location, LocationRef, NodeEntry, NodeMeta,
-    PipelineConfig, ProviderCx, ProviderPaging, RequestId,
+    FsProvider, ListingBatch, ListingOptions, LocationRef, NodeEntry, NodeMeta, PipelineConfig,
+    ProviderCx, ProviderPaging, RequestId,
 };
 
 const ENTRY_COUNT: usize = 10_000;
@@ -180,7 +180,7 @@ async fn first_page(
 ) -> filer_core::DirectoryPageState {
     let request = RequestId::new();
     core.send(Command::Scan {
-        location: LocationRef::from_location(&Location::local("/benchmark")),
+        location: LocationRef::local("/benchmark"),
         session,
         pipeline,
         load: DirectoryLoadOptions::page(PAGE_SIZE),

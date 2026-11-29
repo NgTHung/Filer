@@ -1,11 +1,10 @@
 use filer_core::model::node::NodeKind;
 use filer_core::pipeline::{FilterConfig, Pipeline, PipelineConfig};
-use filer_core::{Location, LocationRef, NodeEntry};
+use filer_core::{LocationRef, NodeEntry};
 
 fn file(name: &str, size: u64) -> NodeEntry {
-    let location = Location::local(format!("/test/{name}"));
     let mut entry = NodeEntry::from_location_ref(
-        LocationRef::from_location(&location),
+        LocationRef::local(format!("/test/{name}")),
         name,
         NodeKind::File { extension: None },
     );

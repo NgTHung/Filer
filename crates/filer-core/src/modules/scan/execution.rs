@@ -4,8 +4,8 @@
 //! resources together as work moves from dispatch to result emission.
 //!
 //! ```
-//! use filer_core::{Location, LocationRef};
-//! let parent = LocationRef::from_location(&Location::local("/tmp"));
+//! use filer_core::LocationRef;
+//! let parent = LocationRef::local("/tmp");
 //! assert!(parent.descriptor().is_some());
 //! ```
 

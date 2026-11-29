@@ -3,7 +3,7 @@ mod location_operation_tests {
     use super::*;
 
     fn local_ref(path: &str) -> LocationRef {
-        LocationRef::from_location(&Location::local(path))
+        LocationRef::local(path)
     }
 
     fn assert_location_completion(
@@ -262,7 +262,7 @@ mod location_operation_tests {
         let session = SessionId::new();
         let request = RequestId::new();
         let operation = OperationId::new();
-        let parent = LocationRef::from_location(&Location::local("/home/user"));
+        let parent = LocationRef::local("/home/user");
         let expected_location = parent.clone();
         let (cmd_tx, evt_rx) = spawn_operator(provider, registry);
 

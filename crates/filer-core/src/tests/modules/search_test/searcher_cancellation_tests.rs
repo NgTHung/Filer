@@ -1,7 +1,7 @@
 #[cfg(test)]
 mod searcher_cancellation_tests {
     use super::*;
-    use crate::model::location::{Location, LocationRef};
+    use crate::model::location::{LocationRef};
 
     #[derive(Clone)]
     struct CleanupInterleavingProvider;
@@ -100,7 +100,7 @@ mod searcher_cancellation_tests {
         cmd_tx
             .send(SearchCommand::Search {
                 query,
-                root: LocationRef::from_location(&Location::local("/root")),
+                root: LocationRef::local("/root"),
                 event_mode: SearchEventMode::Location,
                 session,
                 request: crate::model::request::RequestId::new(),
@@ -160,11 +160,10 @@ mod searcher_cancellation_tests {
         let (cmd_tx, evt_rx) = spawn_searcher(provider, registry.clone());
 
         let session = SessionId::new();
-        let location = Location::local("/root");
         cmd_tx
             .send(SearchCommand::Search {
                 query: SearchQuery::parse("file").unwrap(),
-                root: LocationRef::from_location(&location),
+                root: LocationRef::local("/root"),
                 event_mode: SearchEventMode::Location,
                 session,
                 request: RequestId::new(),
@@ -218,7 +217,7 @@ mod searcher_cancellation_tests {
         cmd_tx
             .send(SearchCommand::Search {
                 query: SearchQuery::parse("stale").unwrap(),
-                root: LocationRef::from_location(&Location::local(PathBuf::from("/stale"))),
+                root: LocationRef::local("/stale"),
                 event_mode: SearchEventMode::Location,
                 session,
                 request: stale_request,
@@ -228,7 +227,7 @@ mod searcher_cancellation_tests {
         cmd_tx
             .send(SearchCommand::Search {
                 query: SearchQuery::parse("fresh").unwrap(),
-                root: LocationRef::from_location(&Location::local(PathBuf::from("/fresh"))),
+                root: LocationRef::local("/fresh"),
                 event_mode: SearchEventMode::Location,
                 session,
                 request: fresh_request,
@@ -274,7 +273,7 @@ mod searcher_cancellation_tests {
         cmd_tx
             .send(SearchCommand::Search {
                 query: SearchQuery::parse("stale").unwrap(),
-                root: LocationRef::from_location(&Location::local("/stale")),
+                root: LocationRef::local("/stale"),
                 event_mode: SearchEventMode::Location,
                 session,
                 request: stale_request,
@@ -284,7 +283,7 @@ mod searcher_cancellation_tests {
         cmd_tx
             .send(SearchCommand::Search {
                 query: SearchQuery::parse("fresh").unwrap(),
-                root: LocationRef::from_location(&Location::local("/fresh")),
+                root: LocationRef::local("/fresh"),
                 event_mode: SearchEventMode::Location,
                 session,
                 request: fresh_request,
@@ -328,7 +327,7 @@ mod searcher_cancellation_tests {
         cmd_tx
             .send(SearchCommand::Search {
                 query: query1,
-                root: LocationRef::from_location(&Location::local("/root")),
+                root: LocationRef::local("/root"),
                 event_mode: SearchEventMode::Location,
                 session: session1,
                 request: crate::model::request::RequestId::new(),
@@ -338,7 +337,7 @@ mod searcher_cancellation_tests {
         cmd_tx
             .send(SearchCommand::Search {
                 query: query2,
-                root: LocationRef::from_location(&Location::local("/root")),
+                root: LocationRef::local("/root"),
                 event_mode: SearchEventMode::Location,
                 session: session2,
                 request: crate::model::request::RequestId::new(),
@@ -367,12 +366,12 @@ mod searcher_cancellation_tests {
 
         let session1 = SessionId::new();
         let session2 = SessionId::new();
-        let location = Location::local("/root");
+        let location = LocationRef::local("/root");
 
         cmd_tx
             .send(SearchCommand::Search {
                 query: SearchQuery::parse("target").unwrap(),
-                root: LocationRef::from_location(&location),
+                root: location.clone(),
                 event_mode: SearchEventMode::Location,
                 session: session1,
                 request: RequestId::new(),
@@ -382,7 +381,7 @@ mod searcher_cancellation_tests {
         cmd_tx
             .send(SearchCommand::Search {
                 query: SearchQuery::parse("target").unwrap(),
-                root: LocationRef::from_location(&location),
+                root: location,
                 event_mode: SearchEventMode::Location,
                 session: session2,
                 request: RequestId::new(),
@@ -416,7 +415,7 @@ mod searcher_cancellation_tests {
         cmd_tx
             .send(SearchCommand::Search {
                 query: SearchQuery::parse("target").unwrap(),
-                root: LocationRef::from_location(&Location::local("/root")),
+                root: LocationRef::local("/root"),
                 event_mode: SearchEventMode::Location,
                 session,
                 request: stale_request,
@@ -426,7 +425,7 @@ mod searcher_cancellation_tests {
         cmd_tx
             .send(SearchCommand::Search {
                 query: SearchQuery::parse("target").unwrap(),
-                root: LocationRef::from_location(&Location::local("/root")),
+                root: LocationRef::local("/root"),
                 event_mode: SearchEventMode::Location,
                 session,
                 request: fresh_request,
@@ -473,12 +472,12 @@ mod searcher_cancellation_tests {
         let session = SessionId::new();
         let stale_request = RequestId::new();
         let fresh_request = RequestId::new();
-        let location = Location::local("/root");
+        let location = LocationRef::local("/root");
 
         cmd_tx
             .send(SearchCommand::Search {
                 query: SearchQuery::parse("target").unwrap(),
-                root: LocationRef::from_location(&location),
+                root: location.clone(),
                 event_mode: SearchEventMode::Location,
                 session,
                 request: stale_request,
@@ -488,7 +487,7 @@ mod searcher_cancellation_tests {
         cmd_tx
             .send(SearchCommand::Search {
                 query: SearchQuery::parse("target").unwrap(),
-                root: LocationRef::from_location(&location),
+                root: location,
                 event_mode: SearchEventMode::Location,
                 session,
                 request: fresh_request,

@@ -12,7 +12,7 @@ use filer_core::model::node::NodeKind;
 use filer_core::model::session::SessionId;
 use filer_core::{
     Command, DirectoryCursor, DirectoryLoadMode, DirectoryLoadOptions, Event, FilerCore,
-    ListingOptions, Location, LocationRef, NodeEntry, PipelineConfig, RequestId,
+    ListingOptions, LocationRef, NodeEntry, PipelineConfig, RequestId,
 };
 use filer_core_benchmarks::{CanonicalRow, Kind};
 
@@ -69,7 +69,7 @@ impl CoreSession {
             core,
             events,
             session,
-            location: LocationRef::from_location(&Location::local(fixture_root)),
+            location: LocationRef::local(fixture_root),
             metadata,
             received_events: 0,
         })

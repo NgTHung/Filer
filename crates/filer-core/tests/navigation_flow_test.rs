@@ -110,7 +110,7 @@ mod navigation_flow_tests {
         let core = build_core(provider);
         let session = create_session(&core).await;
         let location = Location::local("/location/docs");
-        let location_ref = LocationRef::from_location(&location);
+        let location_ref = LocationRef::from(&location);
         let rx = core.event_receiver();
 
         core.send(Command::Navigate {

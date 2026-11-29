@@ -19,13 +19,12 @@
 //! ```
 //! use filer_core::model::node::NodeKind;
 //! use filer_core::pipeline::compare_nodes;
-//! use filer_core::{Location, LocationRef, NodeEntry, PipelineConfig};
+//! use filer_core::{LocationRef, NodeEntry, PipelineConfig};
 //! use std::cmp::Ordering;
 //!
 //! let file = |name: &str| {
-//!     let location = Location::local(format!("/docs/{name}"));
 //!     NodeEntry::from_location_ref(
-//!         LocationRef::from_location(&location),
+//!         LocationRef::local(format!("/docs/{name}")),
 //!         name,
 //!         NodeKind::File { extension: None },
 //!     )

@@ -51,7 +51,7 @@
         cmd_tx
             .send(NavCommand::NavigateToLocation {
                 session,
-                location: LocationRef::from_location(&target),
+                location: LocationRef::from(&target),
                 request: crate::model::request::RequestId::new(),
             })
             .unwrap();
@@ -148,7 +148,7 @@
         cmd_tx
             .send(NavCommand::NavigateToLocation {
                 session,
-                location: LocationRef::from_location(&location),
+                location: LocationRef::from(&location),
                 request: crate::model::request::RequestId::new(),
             })
             .unwrap();
@@ -245,12 +245,11 @@
         });
 
         let session = session(1);
-        let location = Location::local("/tmp/location-refresh");
 
         cmd_tx
             .send(NavCommand::NavigateToLocation {
                 session,
-                location: LocationRef::from_location(&location),
+                location: LocationRef::local("/tmp/location-refresh"),
                 request: crate::model::request::RequestId::new(),
             })
             .unwrap();
@@ -292,19 +291,18 @@
 
         let session = session(1);
         let first = Location::local("/tmp/location-back-a");
-        let second = Location::local("/tmp/location-back-b");
 
         cmd_tx
             .send(NavCommand::NavigateToLocation {
                 session,
-                location: LocationRef::from_location(&first),
+                location: LocationRef::from(&first),
                 request: crate::model::request::RequestId::new(),
             })
             .unwrap();
         cmd_tx
             .send(NavCommand::NavigateToLocation {
                 session,
-                location: LocationRef::from_location(&second),
+                location: LocationRef::local("/tmp/location-back-b"),
                 request: crate::model::request::RequestId::new(),
             })
             .unwrap();
@@ -355,7 +353,7 @@
         cmd_tx
             .send(NavCommand::NavigateToLocation {
                 session,
-                location: LocationRef::from_location(&Location::local("/tmp/back-current")),
+                location: LocationRef::local("/tmp/back-current"),
                 request: crate::model::request::RequestId::new(),
             })
             .unwrap();
@@ -365,7 +363,7 @@
         cmd_tx
             .send(NavCommand::NavigateToLocation {
                 session,
-                location: LocationRef::from_location(&Location::local("/tmp/back-next")),
+                location: LocationRef::local("/tmp/back-next"),
                 request: crate::model::request::RequestId::new(),
             })
             .unwrap();
@@ -404,7 +402,7 @@
         cmd_tx
             .send(NavCommand::NavigateToLocation {
                 session,
-                location: LocationRef::from_location(&Location::local("/tmp/forward-current")),
+                location: LocationRef::local("/tmp/forward-current"),
                 request: crate::model::request::RequestId::new(),
             })
             .unwrap();
@@ -413,7 +411,7 @@
         cmd_tx
             .send(NavCommand::NavigateToLocation {
                 session,
-                location: LocationRef::from_location(&Location::local("/tmp/forward-next")),
+                location: LocationRef::local("/tmp/forward-next"),
                 request: crate::model::request::RequestId::new(),
             })
             .unwrap();
@@ -510,7 +508,7 @@
         cmd_tx
             .send(NavCommand::NavigateToLocation {
                 session,
-                location: LocationRef::from_location(&Location::local("/tmp/refresh-current")),
+                location: LocationRef::local("/tmp/refresh-current"),
                 request: crate::model::request::RequestId::new(),
             })
             .unwrap();
@@ -538,8 +536,7 @@
         let (event_tx, _event_rx) = flume::unbounded();
         let (scanner_tx, scanner_rx) = flume::unbounded();
         let reg = NodeRegistry::new();
-        let current = Location::local("/tmp/invalidate-current");
-        let current_ref = LocationRef::from_location(&current);
+        let current_ref = LocationRef::local("/tmp/invalidate-current");
         let navigator = Navigator::new(cmd_rx, event_tx, scanner_tx, reg.clone());
 
         tokio::spawn(async move {
@@ -588,8 +585,7 @@
         let (event_tx, _event_rx) = flume::unbounded();
         let (scanner_tx, scanner_rx) = flume::unbounded();
         let reg = NodeRegistry::new();
-        let current = Location::local("/tmp/invalidate-current-pipeline");
-        let current_ref = LocationRef::from_location(&current);
+        let current_ref = LocationRef::local("/tmp/invalidate-current-pipeline");
         let other = Location::local("/tmp/invalidate-other-pipeline");
         let navigator = Navigator::new(cmd_rx, event_tx, scanner_tx, reg.clone());
 
@@ -611,7 +607,7 @@
         cmd_tx
             .send(NavCommand::NavigateToLocation {
                 session: other_session,
-                location: LocationRef::from_location(&other),
+                location: LocationRef::from(&other),
                 request: crate::model::request::RequestId::new(),
             })
             .unwrap();

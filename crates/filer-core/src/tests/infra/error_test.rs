@@ -3,7 +3,7 @@
 use crate::api::events::Event;
 use crate::errors::{CoreError, ErrorCode, ErrorContext, ErrorKind, ErrorTarget};
 use crate::model::capability::LocationCapabilityError;
-use crate::model::location::{Location, LocationRef, ProviderRef};
+use crate::model::location::{LocationRef, ProviderRef};
 use crate::model::operation::OperationId;
 use crate::model::request::RequestId;
 use crate::model::session::SessionId;
@@ -268,7 +268,7 @@ fn stale_request_error_exposes_session_and_request() {
 
 #[test]
 fn provider_capability_error_exposes_provider_location_and_capability() {
-    let location = LocationRef::from_location(&Location::local("/tmp/read-only"));
+    let location = LocationRef::local("/tmp/read-only");
     let capability = LocationCapabilityError::WriteUnsupported;
 
     let error =

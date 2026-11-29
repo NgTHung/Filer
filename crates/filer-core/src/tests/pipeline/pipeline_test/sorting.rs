@@ -108,9 +108,9 @@ fn test_sort_by_size_equal_sizes() {
 fn test_sort_by_size_ties_by_path_after_name() {
     let sort = SortBy::new(SortField::Size, SortOrder::Ascending, false);
     let mut later = make_file("same.txt", 100, false);
-    later.location = LocationRef::from_location(&Location::local("/test/b/same.txt"));
+    later.location = LocationRef::local("/test/b/same.txt");
     let mut earlier = make_file("same.txt", 100, false);
-    earlier.location = LocationRef::from_location(&Location::local("/test/a/same.txt"));
+    earlier.location = LocationRef::local("/test/a/same.txt");
 
     let output = sort.process(PipelineData::Flat(vec![later, earlier]));
     if let PipelineData::Flat(nodes) = output {
@@ -136,7 +136,7 @@ fn test_sort_ties_ignore_location_representation_and_display() {
     let plain = make_file("same.txt", 100, false);
     let descriptor = crate::LocationDescriptor::local("/test/same.txt").with_display_path("Pretty");
     let displayed = NodeEntry::from_location_ref(
-        LocationRef::from_location(&Location::new(descriptor)),
+        LocationRef::from(&Location::new(descriptor)),
         "same.txt",
         NodeKind::File {
             extension: Some("txt".to_string()),
