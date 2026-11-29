@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "tools/*"]
+members = ["crates/filer-core", "crates/filer-tui", "tools/*"]
 
 [profile.release]
 debug = 1
@@ -8,8 +8,9 @@ incremental = true
 lto = "fat"
 
 [workspace.dependencies]
-tokio = {version = "1.52.3", features = ["full"]}
-tracing = {version = "0.1.44", features = ["attributes"]}
+tokio = { version = "1.52.3", features = ["full"] }
+tracing = { version = "0.1.44", features = ["attributes"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0.149"
-tokio-stream = {version = "0.1.18", features = ["io-util"]}
+tokio-stream = { version = "0.1.18", features = ["io-util"] }
+flume = "0.12.0"

@@ -1,0 +1,27 @@
+[package]
+name = "filer-tui"
+version = "0.1.0"
+description = "A simple TUI for file browsing"
+authors = ["NgTHung <tuanhungag1@gmail.com>"]
+license = "MIT"
+edition = "2024"
+
+[dependencies]
+color-eyre = "0.6.5"
+crossterm = { version = "0.29.0", features = ["event-stream", "serde"] }
+futures = "0.3.32"
+ratatui = { version = "0.30.2", features = ["serde", "macros"] }
+tokio = { workspace = true }
+tracing = { workspace = true }
+filer-core = { path = "../filer-core", default-features = false}
+clap = {version = "4.6.7", features = ["derive", "string"]}
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+serde = {workspace = true}
+flume = { workspace = true }
+
+# Read the optimization guideline for more details: https://ratatui.rs/recipes/apps/release-your-app/#optimizations
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true

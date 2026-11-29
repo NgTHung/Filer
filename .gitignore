@@ -18,3 +18,5 @@
 /filer-task-web.sqlite3
 /filer-task-web.sqlite3-wal
 /filer-task-web.sqlite3-shm
+.agents/
+skills-lock.json

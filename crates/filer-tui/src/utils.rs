@@ -1,0 +1,89 @@
+use std::time::Duration;
+
+use clap::Parser;
+use color_eyre::eyre::Context;
+use crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
+use filer_core::{ErrorCode, LocationRef};
+
+use crate::model::{Effect, Effects, Message, Model};
+
+const HANDSHAKE_TIMEOUT: u64 = 5u64;
+
+pub(crate) fn keymap(key: crossterm::event::KeyEvent) -> Option<Message> {
+    match key {
+        KeyEvent {
+            kind: KeyEventKind::Release,
+            ..
+        } => None,
+        KeyEvent {
+            code: KeyCode::Esc, ..
+        } => Some(Message::DismissNotice),
+        KeyEvent {
+            code: KeyCode::Char('q'),
+            ..
+        } => Some(Message::Quit),
+        KeyEvent {
+            code: KeyCode::Char('Q'),
+            ..
+        } => Some(Message::Quit),
+        _ => None,
+    }
+}
+pub(crate) fn to_command(
+    eff: crate::model::CoreEffect,
+    session_id: filer_core::model::session::SessionId,
+    request_id: filer_core::RequestId,
+) -> filer_core::Command {
+    match eff {
+        crate::model::CoreEffect::Navigate(location_ref) => filer_core::Command::Navigate {
+            location: location_ref,
+            session: session_id,
+            request: request_id,
+        },
+        crate::model::CoreEffect::SetPipeline(pipeline_config) => {
+            filer_core::Command::SetPipeline {
+                session: session_id,
+                config: pipeline_config,
+            }
+        }
+    }
+}
+pub(crate) async fn handshake(
+    core: &filer_core::FilerCore,
+) -> color_eyre::Result<filer_core::model::session::SessionId> {
+    let events = core.event_receiver();
+    let request = core.next_request_id();
+    core.send(filer_core::Command::Handshake { request })?;
+    let wait = async {
+        loop {
+            if let filer_core::Event::SessionCreated {
+                session,
+                request: request_id,
+            } = events.recv_async().await?
+                && request_id == request
+            {
+                return Ok::<_, color_eyre::Report>(session);
+            }
+        }
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(HANDSHAKE_TIMEOUT), wait)
+        .await
+        .map_err(|_| {
+            color_eyre::eyre::eyre!("core did not answer the handshake within {HANDSHAKE_TIMEOUT}s")
+        })?
+}
+pub(crate) fn start_location() -> color_eyre::Result<filer_core::LocationRef> {
+    let path = crate::cli::Args::parse();
+    let path = path
+        .location
+        .canonicalize()
+        .wrap_err_with(|| format!("cannot open {}", path.location.display()))?;
+    Ok(LocationRef::local(path))
+}
+pub(crate) fn notify(model: &mut Model, code: ErrorCode, msg: String) -> Effects {
+    let id = model.notices.push(code, msg);
+    vec![Effect::After(
+        Duration::from_secs(HANDSHAKE_TIMEOUT),
+        Message::ExpireNotice(id),
+    )]
+}
