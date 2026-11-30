@@ -8,7 +8,10 @@ fn press(code: KeyCode) -> KeyEvent {
 
 #[test]
 fn q_in_either_case_quits() {
-    assert!(matches!(keymap(press(KeyCode::Char('q'))), Some(Message::Quit)));
+    assert!(matches!(
+        keymap(press(KeyCode::Char('q'))),
+        Some(Message::Quit)
+    ));
     assert!(matches!(
         keymap(KeyEvent::new(KeyCode::Char('Q'), KeyModifiers::SHIFT)),
         Some(Message::Quit)

@@ -31,7 +31,10 @@ fn dismissing_by_id_leaves_the_others() {
 
     notices.dismiss(first);
 
-    assert_eq!(notices.current().map(|n| n.message.as_str()), Some("second"));
+    assert_eq!(
+        notices.current().map(|n| n.message.as_str()),
+        Some("second")
+    );
 }
 
 #[test]

@@ -2,8 +2,8 @@ mod support;
 
 use std::time::Duration;
 
-use filer_core::modules::navigation::navigator::NavState;
 use filer_core::model::session::SessionId;
+use filer_core::modules::navigation::navigator::NavState;
 use filer_core::{Event, LocationRef, RequestId};
 use filer_tui::model::{DirectoryListing, Effect, Message, Model, RunningState};
 use filer_tui::update::update;

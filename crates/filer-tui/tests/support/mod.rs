@@ -34,7 +34,9 @@ pub fn dir(name: &str) -> NodeEntry {
     NodeEntry::from_location_ref(
         LocationRef::local(format!("{ROOT}/{name}")),
         name,
-        NodeKind::Directory { children_count: None },
+        NodeKind::Directory {
+            children_count: None,
+        },
     )
 }
 
