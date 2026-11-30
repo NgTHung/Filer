@@ -9,7 +9,7 @@ use crate::{
     utils::notify,
 };
 
-pub(crate) fn update(model: &mut Model, msg: Message) -> Effects {
+pub fn update(model: &mut Model, msg: Message) -> Effects {
     match msg {
         // Message::Preview => todo!(),
         // Message::GoBack => todo!(),

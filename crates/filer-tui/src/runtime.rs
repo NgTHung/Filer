@@ -6,7 +6,7 @@ use crate::{
     model::{Effect, Effects, Message}, utils::{self, handshake, to_command},
 };
 
-pub(crate) struct Runtime {
+pub struct Runtime {
     core: FilerCore,
     session: SessionId,
     core_events: flume::Receiver<Event>,
@@ -16,7 +16,7 @@ pub(crate) struct Runtime {
 }
 
 impl Runtime {
-    pub(crate) async fn connect() -> color_eyre::Result<Self> {
+    pub async fn connect() -> color_eyre::Result<Self> {
         let core = FilerCore::with_defaults();
         let core_events = core.event_receiver();
         let session = handshake(&core).await?;

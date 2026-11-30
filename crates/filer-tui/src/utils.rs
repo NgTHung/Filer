@@ -9,7 +9,7 @@ use crate::model::{Effect, Effects, Message, Model};
 
 const HANDSHAKE_TIMEOUT: u64 = 5u64;
 
-pub(crate) fn keymap(key: crossterm::event::KeyEvent) -> Option<Message> {
+pub fn keymap(key: crossterm::event::KeyEvent) -> Option<Message> {
     match key {
         KeyEvent {
             kind: KeyEventKind::Release,
@@ -29,7 +29,7 @@ pub(crate) fn keymap(key: crossterm::event::KeyEvent) -> Option<Message> {
         _ => None,
     }
 }
-pub(crate) fn to_command(
+pub fn to_command(
     eff: crate::model::CoreEffect,
     session_id: filer_core::model::session::SessionId
 ) -> filer_core::Command {
@@ -47,7 +47,7 @@ pub(crate) fn to_command(
         }
     }
 }
-pub(crate) async fn handshake(
+pub async fn handshake(
     core: &filer_core::FilerCore,
 ) -> color_eyre::Result<filer_core::model::session::SessionId> {
     let events = core.event_receiver();
@@ -71,7 +71,7 @@ pub(crate) async fn handshake(
             color_eyre::eyre::eyre!("core did not answer the handshake within {HANDSHAKE_TIMEOUT}s")
         })?
 }
-pub(crate) fn start_location() -> color_eyre::Result<filer_core::LocationRef> {
+pub fn start_location() -> color_eyre::Result<filer_core::LocationRef> {
     let path = crate::cli::Args::parse();
     let path = path
         .location
@@ -79,7 +79,7 @@ pub(crate) fn start_location() -> color_eyre::Result<filer_core::LocationRef> {
         .wrap_err_with(|| format!("cannot open {}", path.location.display()))?;
     Ok(LocationRef::local(path))
 }
-pub(crate) fn notify(model: &mut Model, code: ErrorCode, msg: String) -> Effects {
+pub fn notify(model: &mut Model, code: ErrorCode, msg: String) -> Effects {
     let id = model.notices.push(code, msg);
     vec![Effect::After(
         Duration::from_secs(HANDSHAKE_TIMEOUT),

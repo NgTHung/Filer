@@ -11,7 +11,7 @@ pub enum RunningState {
 }
 
 #[derive(Debug, Default)]
-pub(crate) enum DirectoryListing {
+pub enum DirectoryListing {
     #[default]
     Loading,
     Loaded {
@@ -39,14 +39,14 @@ pub enum Message {
     ExpireNotice(u64)
 }
 
-pub(crate) enum Effect {
+pub enum Effect {
     Core(CoreEffect),
     After(Duration, Message),
 }
 
 pub type Effects = Vec<Effect>;
 
-pub(crate) enum CoreEffect{
+pub enum CoreEffect{
     Navigate(filer_core::LocationRef, RequestId),
     SetPipeline(filer_core::PipelineConfig)
 }

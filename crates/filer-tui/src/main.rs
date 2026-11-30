@@ -1,15 +1,7 @@
 use color_eyre::eyre::Ok;
 use filer_core::LocationRef;
 
-use crate::update::update;
-
-mod cli;
-mod logger;
-mod model;
-mod runtime;
-mod update;
-mod utils;
-mod view;
+use filer_tui::{logger, model, runtime, update, update::update, utils, view};
 
 #[tokio::main]
 async fn main() -> color_eyre::Result<()> {
@@ -17,7 +9,7 @@ async fn main() -> color_eyre::Result<()> {
     let _log = logger::init()?;
 
     let start = utils::start_location()?;
-    let mut runtime = crate::runtime::Runtime::connect().await?;
+    let mut runtime = runtime::Runtime::connect().await?;
     let mut terminal = ratatui::init();
     let result = run(&mut terminal, &mut runtime, start).await;
     ratatui::restore();
