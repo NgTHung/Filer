@@ -3,7 +3,8 @@ use filer_core::{Event, FilerCore, model::session::SessionId};
 use futures::StreamExt;
 
 use crate::{
-    model::{Effect, Effects, Message}, utils::{self, handshake, to_command},
+    model::{Effect, Effects, Message},
+    utils::{self, handshake, to_command},
 };
 
 pub struct Runtime {
@@ -19,7 +20,7 @@ impl Runtime {
     pub async fn connect() -> color_eyre::Result<Self> {
         let core = FilerCore::with_defaults();
         let core_events = core.event_receiver();
-        let session = handshake(&core).await?;
+        let session = handshake(&core, &core_events).await?;
         let (msg_tx, msg_rx) = flume::unbounded();
         Ok(Self {
             core,

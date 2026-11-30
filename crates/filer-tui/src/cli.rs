@@ -8,7 +8,7 @@ fn get_current_path() -> PathBuf {
 }
 
 #[derive(Debug, Parser)]
-pub struct Args{
+pub struct Args {
     #[arg(short, long, default_value=get_current_path().into_os_string())]
-    pub location: PathBuf
+    pub location: PathBuf,
 }

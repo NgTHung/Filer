@@ -8,6 +8,8 @@ use filer_core::{ErrorCode, LocationRef};
 use crate::model::{Effect, Effects, Message, Model};
 
 const HANDSHAKE_TIMEOUT: u64 = 5u64;
+/// Long enough to read a one-line message; Esc dismisses it sooner.
+const NOTICE_LIFETIME: Duration = Duration::from_secs(5);
 
 pub fn keymap(key: crossterm::event::KeyEvent) -> Option<Message> {
     match key {
@@ -31,14 +33,16 @@ pub fn keymap(key: crossterm::event::KeyEvent) -> Option<Message> {
 }
 pub fn to_command(
     eff: crate::model::CoreEffect,
-    session_id: filer_core::model::session::SessionId
+    session_id: filer_core::model::session::SessionId,
 ) -> filer_core::Command {
     match eff {
-        crate::model::CoreEffect::Navigate(location_ref, request_id) => filer_core::Command::Navigate {
-            location: location_ref,
-            session: session_id,
-            request: request_id,
-        },
+        crate::model::CoreEffect::Navigate(location_ref, request_id) => {
+            filer_core::Command::Navigate {
+                location: location_ref,
+                session: session_id,
+                request: request_id,
+            }
+        }
         crate::model::CoreEffect::SetPipeline(pipeline_config) => {
             filer_core::Command::SetPipeline {
                 session: session_id,
@@ -47,10 +51,14 @@ pub fn to_command(
         }
     }
 }
+/// Waits for the session created by our own handshake request.
+///
+/// It borrows the caller's receiver because flume clones compete for events,
+/// and the bridge must stay the only consumer of core's queue.
 pub async fn handshake(
     core: &filer_core::FilerCore,
+    events: &flume::Receiver<filer_core::Event>,
 ) -> color_eyre::Result<filer_core::model::session::SessionId> {
-    let events = core.event_receiver();
     let request = core.next_request_id();
     core.send(filer_core::Command::Handshake { request })?;
     let wait = async {
@@ -81,8 +89,5 @@ pub fn start_location() -> color_eyre::Result<filer_core::LocationRef> {
 }
 pub fn notify(model: &mut Model, code: ErrorCode, msg: String) -> Effects {
     let id = model.notices.push(code, msg);
-    vec![Effect::After(
-        Duration::from_secs(HANDSHAKE_TIMEOUT),
-        Message::ExpireNotice(id),
-    )]
+    vec![Effect::After(NOTICE_LIFETIME, Message::ExpireNotice(id))]
 }

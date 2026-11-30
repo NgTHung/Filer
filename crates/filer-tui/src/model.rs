@@ -28,7 +28,7 @@ pub struct Model {
     pub listing: DirectoryListing,
     pub nav: filer_core::modules::navigation::navigator::NavState,
     pub notices: Noticies,
-    pub pending: Option<RequestId>
+    pub pending: Option<RequestId>,
 }
 
 #[derive(Debug, Clone)]
@@ -36,7 +36,7 @@ pub enum Message {
     Quit,
     Core(Box<Event>),
     DismissNotice,
-    ExpireNotice(u64)
+    ExpireNotice(u64),
 }
 
 pub enum Effect {
@@ -46,9 +46,9 @@ pub enum Effect {
 
 pub type Effects = Vec<Effect>;
 
-pub enum CoreEffect{
+pub enum CoreEffect {
     Navigate(filer_core::LocationRef, RequestId),
-    SetPipeline(filer_core::PipelineConfig)
+    SetPipeline(filer_core::PipelineConfig),
 }
 
 #[derive(Debug)]
@@ -61,12 +61,12 @@ pub struct Notice {
 #[derive(Debug, Default)]
 pub struct Noticies {
     items: VecDeque<Notice>,
-    next_id: u64
+    next_id: u64,
 }
 
 impl Noticies {
     pub const CAPACITY: usize = 5;
-    
+
     pub fn push(&mut self, code: ErrorCode, message: String) -> u64 {
         if self.items.len() == Self::CAPACITY {
             self.items.pop_front();
@@ -81,7 +81,7 @@ impl Noticies {
         self.items.retain(|f| f.id != id);
     }
 
-    pub fn current(&self) -> Option<&Notice>{
+    pub fn current(&self) -> Option<&Notice> {
         self.items.front()
     }
 }

@@ -76,7 +76,6 @@ fn handle_core(model: &mut Model, event: Event) -> Effects {
                 entries: groups.groups.into_iter().flat_map(|g| g.nodes).collect(),
                 next_cursor: page.next_cursor,
             };
-            ()
         }
         Event::DirectoryPageLoaded { .. } => (),
         Event::ProgressUpdated { .. } => (),
