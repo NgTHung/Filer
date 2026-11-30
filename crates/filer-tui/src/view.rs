@@ -1,14 +1,34 @@
-use ratatui::{layout::{Constraint, Layout}, text::Span, widgets::List};
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Layout};
+use ratatui::style::Style;
 use ratatui::text::Line;
+use ratatui::widgets::List;
 
-pub fn draw(model: &crate::model::Model, f: &mut ratatui::prelude::Frame<'_>) {
-    let layout = Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).spacing(1);
-    let [top, main] = f.area().layout(&layout);
-    let title = Line::from("Filer TUI").centered();
-    f.render_widget(title, top);
+use crate::model::{DirectoryListing, Model};
+
+pub fn draw(model: &Model, frame: &mut Frame<'_>) {
+    let layout = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Fill(1),
+        Constraint::Length(1),
+    ]);
+    let [title, body, status] = frame.area().layout(&layout);
+
+    frame.render_widget(Line::from("Filer TUI").centered(), title);
     match &model.listing {
-        crate::model::DirectoryListing::Loading => f.render_widget(Span::from("LOADING"), main),
-        crate::model::DirectoryListing::Loaded { entries,.. } => f.render_widget(List::new(entries.iter().map(|entry| entry.name.as_str())), main),
-        crate::model::DirectoryListing::Failed(_) => f.render_widget(Span::from("ERROR"), main),
+        DirectoryListing::Loading => frame.render_widget(Line::from("LOADING"), body),
+        DirectoryListing::Loaded { entries, .. } => frame.render_widget(
+            List::new(entries.iter().map(|entry| entry.name.as_str())),
+            body,
+        ),
+        DirectoryListing::Failed(message) => {
+            frame.render_widget(Line::styled(message.as_str(), Style::new().red()), body);
+        }
+    }
+    if let Some(notice) = model.notices.current() {
+        frame.render_widget(
+            Line::styled(notice.message.as_str(), Style::new().yellow()),
+            status,
+        );
     }
 }

@@ -1,10 +1,10 @@
 mod support;
 
 use filer_core::RequestId;
-use filer_tui::model::{DirectoryListing, Model};
+use filer_tui::model::{DirectoryListing, Message, Model};
 use filer_tui::update::update;
 
-use support::{core, dir, file, page_loaded, render};
+use support::{core, dir, file, page_loaded, render, uncorrelated_error};
 
 fn screen(model: &Model) -> String {
     render(model, 40, 10).join("\n")
@@ -36,11 +36,39 @@ fn loaded_entries_are_listed_by_name() {
 }
 
 #[test]
-fn a_failed_load_does_not_show_loading() {
+fn a_failed_load_shows_why() {
     let model = Model {
         listing: DirectoryListing::Failed("Permission denied: /test".to_string()),
         ..Model::default()
     };
 
-    assert!(!screen(&model).contains("LOADING"));
+    let screen = screen(&model);
+
+    assert!(screen.contains("Permission denied: /test"));
+    assert!(!screen.contains("LOADING"));
+}
+
+#[test]
+fn a_notice_is_shown_over_the_listing() {
+    let request = RequestId::new();
+    let mut model = Model {
+        pending: Some(request),
+        ..Model::default()
+    };
+    update(&mut model, core(page_loaded(request, &[file("a.txt")])));
+    update(&mut model, core(uncorrelated_error()));
+
+    let screen = screen(&model);
+
+    assert!(screen.contains("a.txt"));
+    assert!(screen.contains("Permission denied: /test"));
+}
+
+#[test]
+fn a_dismissed_notice_disappears() {
+    let mut model = Model::default();
+    update(&mut model, core(uncorrelated_error()));
+    update(&mut model, Message::DismissNotice);
+
+    assert!(!screen(&model).contains("Permission denied"));
 }
