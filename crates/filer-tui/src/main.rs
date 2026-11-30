@@ -33,11 +33,13 @@ async fn run(
 
     loop {
         terminal.draw(|f| view::draw(&model, f))?;
-        let msg = runtime.next_message().await;
-
-        if let Some(msg) = msg {
-            runtime.run_effects(update(&mut model, msg))?;
-        }
+        // Inputs that map to no message change nothing, so they skip the redraw.
+        let msg = loop {
+            if let Some(msg) = runtime.next_message().await {
+                break msg;
+            }
+        };
+        runtime.run_effects(update(&mut model, msg))?;
 
         if model.current_state == model::RunningState::Quit {
             return Ok(());

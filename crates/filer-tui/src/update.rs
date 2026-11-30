@@ -39,6 +39,8 @@ pub fn update(model: &mut Model, msg: Message) -> Effects {
         Message::ExpireNotice(id) => {
             model.notices.dismiss(id);
         }
+        // Ratatui fits the next frame to the new size; the model keeps no layout yet.
+        Message::Resize { .. } => {}
     }
     vec![]
 }

@@ -35,8 +35,7 @@ impl Runtime {
     pub async fn next_message(&mut self) -> Option<Message> {
         tokio::select! {
             Some(ev) = self.keys.next() => match ev {
-                Ok(crossterm::event::Event::Key(key)) => utils::keymap(key),
-                Ok(_) => None,
+                Ok(event) => utils::terminal_message(event),
                 Err(e) => { tracing::error!(target: "terminal", "error: {e}"); None }
             },
             Ok(event) = self.core_events.recv_async() => Some(Message::Core(Box::new(event))),

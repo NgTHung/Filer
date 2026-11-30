@@ -37,6 +37,11 @@ pub enum Message {
     Core(Box<Event>),
     DismissNotice,
     ExpireNotice(u64),
+    /// The terminal changed size, so the screen must be drawn again.
+    Resize {
+        width: u16,
+        height: u16,
+    },
 }
 
 pub enum Effect {

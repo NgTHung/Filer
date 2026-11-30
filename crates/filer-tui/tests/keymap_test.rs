@@ -1,6 +1,9 @@
-use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyEventState, KeyModifiers};
+use crossterm::event::{
+    Event, KeyCode, KeyEvent, KeyEventKind, KeyEventState, KeyModifiers, MouseButton, MouseEvent,
+    MouseEventKind,
+};
 use filer_tui::model::Message;
-use filer_tui::utils::keymap;
+use filer_tui::utils::{keymap, terminal_message};
 
 fn press(code: KeyCode) -> KeyEvent {
     KeyEvent::new(code, KeyModifiers::NONE)
@@ -41,4 +44,35 @@ fn key_release_does_nothing() {
 fn unmapped_keys_do_nothing() {
     assert!(keymap(press(KeyCode::Char('z'))).is_none());
     assert!(keymap(press(KeyCode::F(5))).is_none());
+}
+
+#[test]
+fn a_key_event_goes_through_the_keymap() {
+    let event = Event::Key(press(KeyCode::Char('q')));
+
+    assert!(matches!(terminal_message(event), Some(Message::Quit)));
+}
+
+#[test]
+fn resize_becomes_a_message_so_the_screen_redraws() {
+    assert!(matches!(
+        terminal_message(Event::Resize(120, 40)),
+        Some(Message::Resize {
+            width: 120,
+            height: 40
+        })
+    ));
+}
+
+#[test]
+fn mouse_and_focus_events_do_nothing() {
+    let click = Event::Mouse(MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: 1,
+        row: 1,
+        modifiers: KeyModifiers::NONE,
+    });
+
+    assert!(terminal_message(click).is_none());
+    assert!(terminal_message(Event::FocusGained).is_none());
 }

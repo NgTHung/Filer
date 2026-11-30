@@ -170,3 +170,21 @@ fn navigation_state_is_stored_as_core_reports_it() {
     assert!(model.nav.current.is_some());
     assert!(model.nav.can_up);
 }
+
+#[test]
+fn resize_keeps_the_listing_and_returns_no_effects() {
+    let request = RequestId::new();
+    let mut model = waiting_for(request);
+    update(&mut model, core(page_loaded(request, &[file("a.txt")])));
+
+    let effects = update(
+        &mut model,
+        Message::Resize {
+            width: 80,
+            height: 24,
+        },
+    );
+
+    assert!(effects.is_empty());
+    assert_eq!(loaded_names(&model), ["a.txt"]);
+}

@@ -11,6 +11,17 @@ const HANDSHAKE_TIMEOUT: u64 = 5u64;
 /// Long enough to read a one-line message; Esc dismisses it sooner.
 const NOTICE_LIFETIME: Duration = Duration::from_secs(5);
 
+/// Turns a terminal event into a message, or `None` when nothing should change.
+///
+/// Ignored events produce no message, so the loop skips the redraw for them.
+pub fn terminal_message(event: crossterm::event::Event) -> Option<Message> {
+    match event {
+        crossterm::event::Event::Key(key) => keymap(key),
+        crossterm::event::Event::Resize(width, height) => Some(Message::Resize { width, height }),
+        _ => None,
+    }
+}
+
 pub fn keymap(key: crossterm::event::KeyEvent) -> Option<Message> {
     match key {
         KeyEvent {
