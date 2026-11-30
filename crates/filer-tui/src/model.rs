@@ -47,7 +47,7 @@ pub(crate) enum Effect {
 pub type Effects = Vec<Effect>;
 
 pub(crate) enum CoreEffect{
-    Navigate(filer_core::LocationRef),
+    Navigate(filer_core::LocationRef, RequestId),
     SetPipeline(filer_core::PipelineConfig)
 }
 

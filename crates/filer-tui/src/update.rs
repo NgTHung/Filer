@@ -44,14 +44,18 @@ pub(crate) fn update(model: &mut Model, msg: Message) -> Effects {
 }
 
 pub fn init(start: filer_core::LocationRef) -> (Model, Effects) {
-    let model = Model::default();
+    let request_id = filer_core::RequestId::new();
+    let model = Model {
+        pending: Some(request_id),
+        ..Default::default()
+    };
     (
         model,
         vec![
             Effect::Core(CoreEffect::SetPipeline(
                 filer_core::PipelineConfig::with_default_sort(),
             )),
-            Effect::Core(CoreEffect::Navigate(start)),
+            Effect::Core(CoreEffect::Navigate(start, request_id)),
         ],
     )
 }

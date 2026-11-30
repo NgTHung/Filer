@@ -47,7 +47,7 @@ impl Runtime {
         for effect in effects {
             match effect {
                 Effect::Core(core_effect) => {
-                    let cmd = to_command(core_effect, self.session, self.core.next_request_id());
+                    let cmd = to_command(core_effect, self.session);
                     self.core.send(cmd)?;
                 }
                 Effect::After(duration, message) => {

@@ -31,11 +31,10 @@ pub(crate) fn keymap(key: crossterm::event::KeyEvent) -> Option<Message> {
 }
 pub(crate) fn to_command(
     eff: crate::model::CoreEffect,
-    session_id: filer_core::model::session::SessionId,
-    request_id: filer_core::RequestId,
+    session_id: filer_core::model::session::SessionId
 ) -> filer_core::Command {
     match eff {
-        crate::model::CoreEffect::Navigate(location_ref) => filer_core::Command::Navigate {
+        crate::model::CoreEffect::Navigate(location_ref, request_id) => filer_core::Command::Navigate {
             location: location_ref,
             session: session_id,
             request: request_id,
