@@ -30,7 +30,14 @@ async fn run(
 ) -> color_eyre::Result<()> {
     let (mut model, effects) = update::init(start);
     runtime.run_effects(effects)?;
-
+    let size = terminal.size()?;
+    runtime.run_effects(update(
+        &mut model,
+        model::Message::Resize {
+            width: size.width,
+            height: size.height,
+        },
+    ))?;
     loop {
         terminal.draw(|f| view::draw(&model, f))?;
         // Inputs that map to no message change nothing, so they skip the redraw.

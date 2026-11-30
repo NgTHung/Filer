@@ -35,9 +35,13 @@ impl Drop for Fixture {
 
 fn loaded_names(model: &Model) -> Option<Vec<&str>> {
     match &model.listing {
-        DirectoryListing::Loaded { entries, .. } => {
-            Some(entries.iter().map(|entry| entry.name.as_str()).collect())
-        }
+        DirectoryListing::Loaded(listing) => Some(
+            listing
+                .entries
+                .iter()
+                .map(|entry| entry.name.as_str())
+                .collect(),
+        ),
         _ => None,
     }
 }
@@ -55,7 +59,7 @@ async fn startup_effects_load_a_sorted_first_page_from_core() {
     let (mut model, effects) = init(LocationRef::local(&fixture.0));
     for effect in effects {
         if let Effect::Core(effect) = effect
-            && let Err(error) = core.send(to_command(effect, session))
+            && let Err(error) = core.send(to_command(*effect, session))
         {
             panic!("core rejected a startup command: {error}");
         }

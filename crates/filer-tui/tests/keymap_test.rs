@@ -76,3 +76,40 @@ fn mouse_and_focus_events_do_nothing() {
     assert!(terminal_message(click).is_none());
     assert!(terminal_message(Event::FocusGained).is_none());
 }
+
+#[test]
+fn vim_keys_and_arrows_move_the_cursor() {
+    for (code, expected) in [
+        (KeyCode::Char('j'), "down"),
+        (KeyCode::Down, "down"),
+        (KeyCode::Char('k'), "up"),
+        (KeyCode::Up, "up"),
+        (KeyCode::Home, "first"),
+        (KeyCode::End, "last"),
+        (KeyCode::PageDown, "page down"),
+        (KeyCode::PageUp, "page up"),
+    ] {
+        let actual = match keymap(press(code)) {
+            Some(Message::CursorDown) => "down",
+            Some(Message::CursorUp) => "up",
+            Some(Message::CursorFirst) => "first",
+            Some(Message::CursorLast) => "last",
+            Some(Message::PageDown) => "page down",
+            Some(Message::PageUp) => "page up",
+            _ => "nothing",
+        };
+        assert_eq!(actual, expected, "{code:?}");
+    }
+}
+
+#[test]
+fn g_jumps_to_the_top_and_shift_g_to_the_bottom() {
+    assert!(matches!(
+        keymap(press(KeyCode::Char('g'))),
+        Some(Message::CursorFirst)
+    ));
+    assert!(matches!(
+        keymap(KeyEvent::new(KeyCode::Char('G'), KeyModifiers::SHIFT)),
+        Some(Message::CursorLast)
+    ));
+}

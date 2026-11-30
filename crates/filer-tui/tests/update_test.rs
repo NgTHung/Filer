@@ -19,9 +19,11 @@ fn waiting_for(request: RequestId) -> Model {
 
 fn loaded_names(model: &Model) -> Vec<&str> {
     match &model.listing {
-        DirectoryListing::Loaded { entries, .. } => {
-            entries.iter().map(|entry| entry.name.as_str()).collect()
-        }
+        DirectoryListing::Loaded(listing) => listing
+            .entries
+            .iter()
+            .map(|entry| entry.name.as_str())
+            .collect(),
         _ => Vec::new(),
     }
 }

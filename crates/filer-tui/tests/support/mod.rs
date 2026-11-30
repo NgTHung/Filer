@@ -14,11 +14,14 @@ use filer_core::model::node::NodeKind;
 use filer_core::model::session::SessionId;
 use filer_core::pipeline::EntryGroup;
 use filer_core::{
-    CoreError, DirectoryPageState, Event, GroupedEntries, LocationRef, NodeEntry, RequestId,
+    CoreError, DirectoryCursor, DirectoryPageState, Event, GroupedEntries, LocationRef, NodeEntry,
+    RequestId,
 };
-use filer_tui::model::Message;
+use filer_tui::model::{CoreEffect, Effect, Effects, Message, Model};
+use filer_tui::update::update;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
+use unicode_width::UnicodeWidthStr;
 
 pub const ROOT: &str = "/test";
 
@@ -40,8 +43,15 @@ pub fn dir(name: &str) -> NodeEntry {
     )
 }
 
-/// A complete single-page listing of `ROOT`, answering `request`.
-pub fn page_loaded(request: RequestId, entries: &[NodeEntry]) -> Event {
+/// Files named `f000`, `f001`, and so on, starting at `start`.
+pub fn numbered(start: usize, count: usize) -> Vec<NodeEntry> {
+    (start..start + count)
+        .map(|index| file(&format!("f{index:03}")))
+        .collect()
+}
+
+/// A page of `ROOT` answering `request`, with the paging state core reports.
+pub fn page(request: RequestId, entries: &[NodeEntry], page: DirectoryPageState) -> Event {
     Event::DirectoryPageLoaded {
         parent: LocationRef::local(ROOT),
         groups: GroupedEntries {
@@ -52,10 +62,75 @@ pub fn page_loaded(request: RequestId, entries: &[NodeEntry]) -> Event {
             }],
             total_count: entries.len(),
         },
-        page: DirectoryPageState::complete(entries.len(), Some(entries.len())),
+        page,
         session: SessionId::new(),
         request,
     }
+}
+
+/// A complete single-page listing of `ROOT`, answering `request`.
+pub fn page_loaded(request: RequestId, entries: &[NodeEntry]) -> Event {
+    let state = DirectoryPageState::complete(entries.len(), Some(entries.len()));
+    page(request, entries, state)
+}
+
+/// The first page of a listing that has more rows behind it.
+pub fn partial_page(request: RequestId, entries: &[NodeEntry]) -> Event {
+    let state = DirectoryPageState::partial(entries.len(), None, next_cursor());
+    page(request, entries, state)
+}
+
+/// A later page whose first row sits at `start_index` in the whole listing.
+pub fn continuation_page(
+    request: RequestId,
+    entries: &[NodeEntry],
+    start_index: usize,
+    more: bool,
+) -> Event {
+    let state = if more {
+        DirectoryPageState::partial(entries.len(), None, next_cursor())
+    } else {
+        DirectoryPageState::complete(entries.len(), Some(start_index + entries.len()))
+    };
+    page(request, entries, state.with_window(start_index))
+}
+
+fn next_cursor() -> DirectoryCursor {
+    DirectoryCursor("next".to_string())
+}
+
+/// The core effects in `effects`, unboxed so tests can match on them.
+pub fn core_effects(effects: &Effects) -> Vec<&CoreEffect> {
+    effects
+        .iter()
+        .filter_map(|effect| match effect {
+            Effect::Core(core) => Some(core.as_ref()),
+            Effect::After(..) => None,
+        })
+        .collect()
+}
+
+/// Tells the model the terminal size, as the runtime does on resize.
+pub fn resize(model: &mut Model, width: u16, height: u16) -> Effects {
+    update(model, Message::Resize { width, height })
+}
+
+/// A model showing `first_page` in an 80 column terminal of `height` rows,
+/// plus the effects the page itself produced.
+pub fn opened(first_page: impl FnOnce(RequestId) -> Event, height: u16) -> (Model, Effects) {
+    let request = RequestId::new();
+    let mut model = Model {
+        pending: Some(request),
+        ..Model::default()
+    };
+    resize(&mut model, 80, height);
+    let effects = update(&mut model, core(first_page(request)));
+    (model, effects)
+}
+
+/// A model showing a complete listing of `entries`.
+pub fn browsing(entries: &[NodeEntry], height: u16) -> Model {
+    opened(|request| page_loaded(request, entries), height).0
 }
 
 /// A permission error core reports for `request`.
@@ -88,9 +163,15 @@ pub fn render(model: &filer_tui::model::Model, width: u16, height: u16) -> Vec<S
     let buffer = terminal.backend().buffer();
     (0..buffer.area.height)
         .map(|y| {
-            (0..buffer.area.width)
-                .map(|x| buffer[(x, y)].symbol())
-                .collect::<String>()
+            let mut line = String::new();
+            let mut x = 0;
+            while x < buffer.area.width {
+                let symbol = buffer[(x, y)].symbol();
+                line.push_str(symbol);
+                // A wide character fills the next cell too, which holds only padding.
+                x += u16::try_from(symbol.width().max(1)).unwrap_or(1);
+            }
+            line
         })
         .collect()
 }

@@ -17,6 +17,7 @@
 //! ```
 
 pub mod cli;
+pub mod layout;
 pub mod logger;
 pub mod model;
 pub mod runtime;

@@ -18,6 +18,7 @@ clap = {version = "4.6.7", features = ["derive", "string"]}
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 serde = {workspace = true}
 flume = { workspace = true }
+unicode-width = "0.2.2"
 
 # Read the optimization guideline for more details: https://ratatui.rs/recipes/apps/release-your-app/#optimizations
 [profile.release]

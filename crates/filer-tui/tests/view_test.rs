@@ -4,7 +4,7 @@ use filer_core::RequestId;
 use filer_tui::model::{DirectoryListing, Message, Model};
 use filer_tui::update::update;
 
-use support::{core, dir, file, page_loaded, render, uncorrelated_error};
+use support::{core, dir, file, page_loaded, render, resize, uncorrelated_error};
 
 fn screen(model: &Model) -> String {
     render(model, 40, 10).join("\n")
@@ -14,7 +14,7 @@ fn screen(model: &Model) -> String {
 fn loading_is_shown_before_the_first_page() {
     let model = Model::default();
 
-    assert!(screen(&model).contains("LOADING"));
+    assert!(screen(&model).to_lowercase().contains("loading"));
 }
 
 #[test]
@@ -24,6 +24,7 @@ fn loaded_entries_are_listed_by_name() {
         pending: Some(request),
         ..Model::default()
     };
+    resize(&mut model, 40, 10);
     update(
         &mut model,
         core(page_loaded(request, &[dir("src"), file("tài liệu.md")])),
@@ -45,7 +46,7 @@ fn a_failed_load_shows_why() {
     let screen = screen(&model);
 
     assert!(screen.contains("Permission denied: /test"));
-    assert!(!screen.contains("LOADING"));
+    assert!(!screen.to_lowercase().contains("loading"));
 }
 
 #[test]
@@ -55,6 +56,7 @@ fn a_notice_is_shown_over_the_listing() {
         pending: Some(request),
         ..Model::default()
     };
+    resize(&mut model, 40, 10);
     update(&mut model, core(page_loaded(request, &[file("a.txt")])));
     update(&mut model, core(uncorrelated_error()));
 

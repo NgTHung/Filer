@@ -32,13 +32,33 @@ pub fn keymap(key: crossterm::event::KeyEvent) -> Option<Message> {
             code: KeyCode::Esc, ..
         } => Some(Message::DismissNotice),
         KeyEvent {
-            code: KeyCode::Char('q'),
+            code: KeyCode::Char('q') | KeyCode::Char('Q'),
             ..
         } => Some(Message::Quit),
         KeyEvent {
-            code: KeyCode::Char('Q'),
+            code: KeyCode::Char('j') | KeyCode::Down,
             ..
-        } => Some(Message::Quit),
+        } => Some(Message::CursorDown),
+        KeyEvent {
+            code: KeyCode::Char('k') | KeyCode::Up,
+            ..
+        } => Some(Message::CursorUp),
+        KeyEvent {
+            code: KeyCode::Char('g') | KeyCode::Home,
+            ..
+        } => Some(Message::CursorFirst),
+        KeyEvent {
+            code: KeyCode::Char('G') | KeyCode::End,
+            ..
+        } => Some(Message::CursorLast),
+        KeyEvent {
+            code: KeyCode::PageDown,
+            ..
+        } => Some(Message::PageDown),
+        KeyEvent {
+            code: KeyCode::PageUp,
+            ..
+        } => Some(Message::PageUp),
         _ => None,
     }
 }
@@ -60,6 +80,21 @@ pub fn to_command(
                 config: pipeline_config,
             }
         }
+        crate::model::CoreEffect::LoadPage {
+            parent,
+            cursor,
+            pipeline,
+            request,
+        } => filer_core::Command::Scan {
+            location: parent,
+            session: session_id,
+            pipeline,
+            load: filer_core::DirectoryLoadOptions::page_after(
+                filer_core::DEFAULT_DIRECTORY_PAGE_SIZE,
+                cursor,
+            ),
+            request,
+        },
     }
 }
 /// Waits for the session created by our own handshake request.

@@ -1,4 +1,4 @@
-use std::vec;
+use crate::model::LoadedListing;
 
 use filer_core::Event;
 
@@ -10,6 +10,7 @@ use crate::{
 };
 
 pub fn update(model: &mut Model, msg: Message) -> Effects {
+    let mut res = vec![];
     match msg {
         // Message::Preview => todo!(),
         // Message::GoBack => todo!(),
@@ -30,7 +31,7 @@ pub fn update(model: &mut Model, msg: Message) -> Effects {
         //     return Some(Message::Init);
         // },
         Message::Quit => model.current_state = Quit,
-        Message::Core(event) => return handle_core(model, *event),
+        Message::Core(event) => res.extend(handle_core(model, *event)),
         Message::DismissNotice => {
             if let Some(notice) = model.notices.current() {
                 model.notices.dismiss(notice.id);
@@ -40,24 +41,35 @@ pub fn update(model: &mut Model, msg: Message) -> Effects {
             model.notices.dismiss(id);
         }
         // Ratatui fits the next frame to the new size; the model keeps no layout yet.
-        Message::Resize { .. } => {}
+        Message::Resize { width: _, height } => {
+            model.viewport = crate::layout::body_height(height);
+            res.extend(settle_and_prefetch(model));
+        }
+        Message::CursorUp => res.extend(move_cursor(model, |l, _| l.cursor.saturating_sub(1))),
+        Message::CursorDown => res.extend(move_cursor(model, |l, _| l.cursor + 1)),
+        Message::CursorFirst => res.extend(move_cursor(model, |_, _| 0)),
+        Message::CursorLast => {
+            res.extend(move_cursor(model, |l, _| l.entries.len().saturating_sub(1)))
+        }
+        Message::PageUp => res.extend(move_cursor(model, |l, rows| l.cursor.saturating_sub(rows))),
+        Message::PageDown => res.extend(move_cursor(model, |l, rows| l.cursor + rows)),
     }
-    vec![]
+    res
 }
 
 pub fn init(start: filer_core::LocationRef) -> (Model, Effects) {
     let request_id = filer_core::RequestId::new();
+    let pipeline_config = filer_core::PipelineConfig::with_default_sort();
     let model = Model {
         pending: Some(request_id),
+        pipeline: pipeline_config.clone(),
         ..Default::default()
     };
     (
         model,
         vec![
-            Effect::Core(CoreEffect::SetPipeline(
-                filer_core::PipelineConfig::with_default_sort(),
-            )),
-            Effect::Core(CoreEffect::Navigate(start, request_id)),
+            Effect::Core(Box::new(CoreEffect::SetPipeline(pipeline_config))),
+            Effect::Core(Box::new(CoreEffect::Navigate(start, request_id))),
         ],
     )
 }
@@ -73,12 +85,20 @@ fn handle_core(model: &mut Model, event: Event) -> Effects {
             ..
         } if model.pending == Some(request) => {
             model.pending = None;
-            model.listing = Loaded {
-                parent,
-                entries: groups.groups.into_iter().flat_map(|g| g.nodes).collect(),
-                next_cursor: page.next_cursor,
-            };
+            model.listing = Loaded(LoadedListing::first_page(parent, groups, page));
+            return settle_and_prefetch(model);
         }
+        Event::DirectoryPageLoaded {
+            request,
+            groups,
+            page,
+            ..
+        } if let Loaded(listing) = &mut model.listing => {
+            if listing.append(request, groups, page) {
+                return settle_and_prefetch(model);
+            }
+        }
+
         Event::DirectoryPageLoaded { .. } => (),
         Event::ProgressUpdated { .. } => (),
         Event::SearchResults { .. } => (),
@@ -101,9 +121,26 @@ fn handle_core(model: &mut Model, event: Event) -> Effects {
                 }
             }
         }
-        Event::Error { code, message, .. } => {
+        Event::Error {
+            code,
+            message,
+            request: Some(request),
+            ..
+        } if model.awaits_page(request) => {
+            if let Loaded(listing) = &mut model.listing {
+                listing.more = crate::model::Continuation::Failed;
+            }
             return notify(model, code, message);
         }
+        Event::Error {
+            message,
+            request: Some(request),
+            ..
+        } => {
+            // Only Navigate and LoadPage carry our ids, so this answers work the user already left.
+            tracing::debug!(target: "core", ?request, "dropped error for an abandoned request: {message}");
+        }
+        Event::Error { code, message, .. } => return notify(model, code, message),
         Event::MetadataLoaded { .. } => (),
         Event::ExtendedMetadataLoaded { .. } => (),
         Event::FileDecorationsUpdated { .. } => (),
@@ -121,4 +158,32 @@ fn handle_core(model: &mut Model, event: Event) -> Effects {
         Event::OperationQueueState { .. } => (),
     }
     vec![]
+}
+
+pub fn settle_and_prefetch(model: &mut Model) -> Effects {
+    let crate::model::DirectoryListing::Loaded(listing) = &mut model.listing else {
+        return vec![];
+    };
+    listing.settle(model.viewport);
+    if !listing.wants_next_page(model.viewport) {
+        return vec![];
+    }
+    let request = filer_core::RequestId::new();
+    let Some(cursor) = listing.more.take(request) else {
+        return vec![];
+    };
+    vec![Effect::Core(Box::new(crate::model::CoreEffect::LoadPage {
+        parent: listing.parent.clone(),
+        cursor,
+        pipeline: model.pipeline.clone(),
+        request,
+    }))]
+}
+
+fn move_cursor(model: &mut Model, to: impl FnOnce(&LoadedListing, usize) -> usize) -> Effects {
+    let Loaded(listing) = &mut model.listing else {
+        return vec![];
+    };
+    listing.cursor = to(listing, model.viewport);
+    settle_and_prefetch(model)
 }
