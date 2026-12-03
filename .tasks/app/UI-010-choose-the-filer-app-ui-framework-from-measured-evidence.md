@@ -5,13 +5,13 @@ status: "To Do"
 priority: "High"
 type: "Design"
 parent: "UI-001"
-depends_on: ["UI-003", "UI-004", "UI-005", "UI-006", "UI-007", "UI-008", "UI-009"]
+depends_on: ["UI-003", "UI-004", "UI-005", "UI-006", "UI-007", "UI-008", "UI-009", "UI-018"]
 rules: ["CORE-LIBRARY", "SESSION-BOUNDARY", "ACTOR-LONG-WORK", "PIPELINE-TRANSFORMS"]
 risk: "High"
 impact: "Commits the app rewrite to one evidence-backed framework and records a recoverable fallback."
 tags: ["architecture", "benchmark", "performance", "reliability", "dependencies"]
 whitepaper: "docs/architecture/filer-app.md"
-last_updated: "2026-08-11"
+last_updated: "2026-12-03"
 ---
 
 ## Summary
