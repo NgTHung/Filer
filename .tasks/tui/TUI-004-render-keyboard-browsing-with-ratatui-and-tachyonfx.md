@@ -1,6 +1,6 @@
 ---
 id: "TUI-004"
-title: "Navigate between folders and change the listing"
+title: "Navigate between folders in the terminal"
 status: "To Do"
 priority: "High"
 type: "Feature"
@@ -10,18 +10,16 @@ depends_on: ["tui:TUI-003"]
 rules: ["CORE-LIBRARY", "SESSION-BOUNDARY", "ACTOR-LONG-WORK"]
 risk: "Medium"
 tags: ["cli", "api", "navigation", "testing", "enhancement", "ready-for-agent"]
-last_updated: "2026-11-30"
+last_updated: "2026-12-04"
 ---
 
 ## Summary
 
-Browsing means moving between folders and shaping what each one shows, while core stays the authority for navigation, order, and filtering. Drive entering, parent, history, refresh, sorting, and hidden-file control through public core commands. Keep the user's place across navigation and refresh by Location, as the [terminal design](../../docs/tui-design.md#browse-through-columns) requires, and keep the cursor separate from the selection used by later file operations.
+Browsing a folder tree requires moving between folders without losing your place. Use public core navigation commands and restore the cursor by Location when returning to a folder. Follow the [terminal design](../../docs/tui-design.md#browse-through-columns).
 
 ## Acceptance Criteria
 
-- [ ] Enter, parent, back, forward, refresh, sorting, and hidden-file control send public Navigate, history, Refresh, and pipeline commands; all filesystem behavior stays behind core.
-- [ ] A new navigation replaces the pending request, late results cannot replace the current folder, and explicit read cancellation stops obsolete listing work.
-- [ ] Returning to a folder and refreshing it restore the cursor by Location; when the entry disappears the cursor moves to a surviving neighbor or the empty state. Movement keeps using the row index, so the Location lookup runs only when rows are replaced, not on every key press.
-- [ ] Selected Locations are separate from the cursor, use their own marker, and survive a same-folder refresh.
-- [ ] Watch-driven external changes refresh the current folder, and the bridge keeps receiving during loading, error recovery, and read-only shutdown.
-- [ ] Public-core integration tests cover rapid folder changes, continuation, external refresh, permission and disappearing-file errors, and late results with barriers rather than sleeps; focused crate checks and tests pass.
+- [ ] The terminal enters the folder under the cursor and supports parent, back, and forward navigation through public core commands. Core resolves locations and owns history.
+- [ ] A new navigation supersedes the pending request and explicitly cancels obsolete listing work, including continuation work. Late pages and errors for superseded requests are ignored, and cancellation leaves the replacement request running.
+- [ ] Returning to a folder restores its cursor by Location. If the remembered entry is gone, the cursor moves to a surviving neighbor or the empty state. Ordinary movement uses row indexes, and restoration matches Locations when the listing changes.
+- [ ] Public-core integration tests cover rapid folder changes, return to a paged folder, late results, and recovery from permissions and disappearing targets. Synchronize on events or barriers and verify that focused crate checks and tests pass.

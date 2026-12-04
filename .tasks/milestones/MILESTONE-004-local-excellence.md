@@ -48,7 +48,7 @@ This milestone is a draft plan. You or any agent may modify it as much as needed
 - API-020 (correlated session handshake; does not gate this milestone)
 - SERVICES-001 and SERVICES-003 (optional dependency cleanup and a measured detector decision; neither gates this milestone)
 - app:UI-011 and children UI-012 through UI-015 (companion validation work, not a core exit gate)
-- tui:TUI-001 and children TUI-002 through TUI-006 (companion terminal browsing and gated local mutations, not a core exit gate)
+- [TUI-001 and its child tasks](../tui/TUI-001-build-a-linux-terminal-file-manager-over-public-core-contracts.md) (companion terminal browsing and gated local mutations)
 - REL-014, REL-015, PIPELINE-011, CORE-046, OPS-006, VFS-004, and CORE-045 (finite client-readiness fixes under CORE-027, not additional milestone exit gates)
 - Reproduced client races use concrete core bug tasks under the workflow in docs/task-tracking.md; REL-006 is retired
 - API-018, API-019, REL-007, OPS-004, OPS-005, REL-008, and REL-009 (accepted ADR-0001 follow-ups under CORE-027; refine before implementation; OPS-004 and OPS-005 gate this milestone, and the others do not)

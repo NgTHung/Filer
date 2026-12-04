@@ -6,11 +6,11 @@ priority: "Medium"
 type: "Feature"
 parent: "tui:TUI-001"
 milestone: "0.3.1"
-depends_on: ["tui:TUI-004"]
+depends_on: ["tui:TUI-009", "tui:TUI-010"]
 rules: ["CORE-LIBRARY", "SESSION-BOUNDARY", "ACTOR-LONG-WORK"]
 risk: "Medium"
 tags: ["cli", "performance", "validation", "enhancement", "ready-for-agent"]
-last_updated: "2026-11-30"
+last_updated: "2026-12-04"
 ---
 
 ## Summary
