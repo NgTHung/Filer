@@ -31,6 +31,8 @@ use crate::{Event, RequestId, ViewId};
 pub(crate) enum ReadKind {
     Primary,
     Continuation(RequestId),
+    Metadata(RequestId),
+    ExtendedMetadata(RequestId),
     WatchRefresh,
 }
 

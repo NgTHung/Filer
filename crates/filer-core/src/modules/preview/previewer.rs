@@ -3,15 +3,14 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use flume::Receiver;
-use rapidhash::fast::RandomState;
 
-use crate::actors::cancel::{CancelMap, CancellationToken};
+use crate::actors::read_slots::{ReadKind, ReadSlots};
 use crate::actors::{Actor, WorkTracker};
 use crate::api::event_sink::EventSink;
 use crate::api::events::Event;
 use crate::model::location::{LocationRef, LocationRoute};
 use crate::model::registry::NodeRegistry;
-use crate::model::request::RequestId;
+use crate::model::request::{RequestId, ViewId};
 use crate::model::session::SessionId;
 use crate::services::mime::{MAGIC_BYTE_WINDOW, MimeDetector};
 use crate::services::preview::PreviewCache;
@@ -47,6 +46,11 @@ pub enum PreviewCommand {
         session: SessionId,
         request: RequestId,
     },
+    #[doc(hidden)]
+    Scoped {
+        view: ViewId,
+        command: Box<PreviewCommand>,
+    },
     /// Cancel all ongoing work for a session
     Cancel(SessionId),
     /// Drop all cached previews
@@ -60,9 +64,7 @@ pub enum PreviewEventMode {
 
 /// Previewer actor — generates file previews and extracts metadata.
 ///
-/// Each session can have at most one in-flight operation (preview generation
-/// or extended-metadata extraction). Dispatching a new operation for a session
-/// cancels the previous one.
+/// Each view has one replaceable preview. Metadata requests run independently.
 pub struct Previewer {
     commands: Receiver<PreviewCommand>,
     events: EventSink,
@@ -71,8 +73,7 @@ pub struct Previewer {
     cache: Arc<Mutex<PreviewCache>>,
     provider: Arc<dyn FsProvider>,
     registry: NodeRegistry,
-    active: CancelMap,
-    latest: Arc<scc::HashMap<SessionId, RequestId, RandomState>>,
+    reads: ReadSlots,
     work: WorkTracker,
 }
 
@@ -94,8 +95,7 @@ impl Previewer {
             ))),
             provider,
             registry,
-            active: CancelMap::new(),
-            latest: Arc::new(scc::HashMap::with_hasher(RandomState::new())),
+            reads: ReadSlots::default(),
             work: WorkTracker::new(),
         }
     }
@@ -116,8 +116,7 @@ impl Previewer {
             preview_registry,
             metadata_registry: Arc::new(MetadataRegistry::with_defaults()),
             cache,
-            active: CancelMap::new(),
-            latest: Arc::new(scc::HashMap::with_hasher(RandomState::new())),
+            reads: ReadSlots::default(),
             work: WorkTracker::new(),
         }
     }
@@ -131,11 +130,11 @@ impl Previewer {
         &self,
         location_ref: LocationRef,
         options: Option<PreviewOptions>,
-        _event_mode: PreviewEventMode,
+        view: ViewId,
         session: SessionId,
         request: RequestId,
     ) {
-        self.mark_latest(session, request);
+        let slot = self.reads.arm(session, view, ReadKind::Primary);
         let Some((location, path)) = self
             .resolve_location_path(&location_ref, session, request, "previewer: resolve")
             .await
@@ -151,64 +150,64 @@ impl Previewer {
                 session,
                 request,
             };
-            send_or_warn_async(&self.events, event, "previewer: cache hit").await;
+            slot.send(&self.events, event, "previewer: cache hit").await;
             return;
         }
 
-        let cancel = self.arm_cancel(session);
         let events = self.events.clone();
         let preview_registry = self.preview_registry.clone();
         let provider = self.provider.clone();
         let cache = self.cache.clone();
-        let active = self.active.clone();
-        let latest = self.latest.clone();
         let opts = options.unwrap_or_default();
-        let work = self.work.clone();
 
-        work.spawn_read(session, cancel.clone(), async move {
-            if cancel.is_cancelled() {
-                return;
-            }
+        self.work
+            .spawn_read(session, slot.cancel.clone(), async move {
+                if !slot.is_current() {
+                    return;
+                }
 
-            let cx = ProviderCx::with_cancel(&cancel);
-            let result = preview_registry
-                .generate_with_options(&path, &opts, provider.as_ref(), &cx)
-                .await;
+                let cx = ProviderCx::with_cancel(&slot.cancel);
+                let result = cx
+                    .race(
+                        provider.scheme(),
+                        preview_registry.generate_with_options(
+                            &path,
+                            &opts,
+                            provider.as_ref(),
+                            &cx,
+                        ),
+                    )
+                    .await;
 
-            if cancel.is_cancelled() {
-                return;
-            }
-            if !Self::is_latest(&latest, session, request) {
-                return;
-            }
+                if !slot.is_current() {
+                    return;
+                }
 
-            match result {
-                Ok(preview) => {
-                    if let Ok(mut c) = cache.lock() {
-                        c.put(path, preview.clone());
+                match result {
+                    Ok(preview) => {
+                        if let Ok(mut c) = cache.lock() {
+                            c.put(path, preview.clone());
+                        }
+                        let event = Event::PreviewReady {
+                            location,
+                            preview,
+                            session,
+                            request,
+                        };
+                        slot.send(&events, event, "preview ready").await;
                     }
-                    let event = Event::PreviewReady {
-                        location,
-                        preview,
-                        session,
-                        request,
-                    };
-                    send_or_warn_async(&events, event, "preview ready").await;
+                    Err(e) => {
+                        let reason = e.to_string();
+                        let event = Event::PreviewFailed {
+                            location,
+                            reason,
+                            session,
+                            request,
+                        };
+                        slot.send(&events, event, "preview failed").await;
+                    }
                 }
-                Err(e) => {
-                    let reason = e.to_string();
-                    let event = Event::PreviewFailed {
-                        location,
-                        reason,
-                        session,
-                        request,
-                    };
-                    send_or_warn_async(&events, event, "preview failed").await;
-                }
-            }
-
-            active.remove_if_current(session, &cancel).await;
-        });
+            });
     }
 
     async fn resolve_location_path(
@@ -252,11 +251,11 @@ impl Previewer {
     async fn dispatch_metadata(
         &self,
         location_ref: LocationRef,
-        _event_mode: PreviewEventMode,
+        view: ViewId,
         session: SessionId,
         request: RequestId,
     ) {
-        self.mark_latest(session, request);
+        let slot = self.reads.arm(session, view, ReadKind::Metadata(request));
         let Some((location, path)) = self
             .resolve_location_path(
                 &location_ref,
@@ -271,56 +270,48 @@ impl Previewer {
 
         let events = self.events.clone();
         let provider = self.provider.clone();
-        let latest = self.latest.clone();
-        let cancel = self.arm_cancel(session);
-        let active = self.active.clone();
-        let work = self.work.clone();
 
-        work.spawn_read(session, cancel.clone(), async move {
-            if cancel.is_cancelled() || !Self::is_latest(&latest, session, request) {
-                return;
-            }
-            let cx = ProviderCx::with_cancel(&cancel);
-            match cx
-                .race(provider.scheme(), provider.metadata(&path, &cx))
-                .await
-            {
-                Ok(file_node) => {
-                    if cancel.is_cancelled() || !Self::is_latest(&latest, session, request) {
-                        return;
-                    }
-                    let event = Event::MetadataLoaded {
-                        location,
-                        meta: file_node.meta,
-                        session,
-                        request,
-                    };
-                    send_or_warn_async(&events, event, "metadata loaded").await;
+        self.work
+            .spawn_read(session, slot.cancel.clone(), async move {
+                if !slot.is_current() {
+                    return;
                 }
-                Err(e) => {
-                    if cancel.is_cancelled() || !Self::is_latest(&latest, session, request) {
-                        return;
+                let cx = ProviderCx::with_cancel(&slot.cancel);
+                match cx
+                    .race(provider.scheme(), provider.metadata(&path, &cx))
+                    .await
+                {
+                    Ok(file_node) => {
+                        let event = Event::MetadataLoaded {
+                            location,
+                            meta: file_node.meta,
+                            session,
+                            request,
+                        };
+                        slot.send(&events, event, "metadata loaded").await;
                     }
-                    send_or_warn_async(
-                        &events,
-                        Event::from_request_error(e, session, request),
-                        "metadata error",
-                    )
-                    .await;
+                    Err(e) => {
+                        slot.send(
+                            &events,
+                            Event::from_request_error(e, session, request),
+                            "metadata error",
+                        )
+                        .await;
+                    }
                 }
-            }
-            active.remove_if_current(session, &cancel).await;
-        });
+            });
     }
 
     async fn dispatch_extended_metadata(
         &self,
         location_ref: LocationRef,
-        _event_mode: PreviewEventMode,
+        view: ViewId,
         session: SessionId,
         request: RequestId,
     ) {
-        self.mark_latest(session, request);
+        let slot = self
+            .reads
+            .arm(session, view, ReadKind::ExtendedMetadata(request));
         let Some((location, path)) = self
             .resolve_location_path(
                 &location_ref,
@@ -333,149 +324,141 @@ impl Previewer {
             return;
         };
 
-        let cancel = self.arm_cancel(session);
         let events = self.events.clone();
         let metadata_registry = self.metadata_registry.clone();
         let provider = self.provider.clone();
-        let active = self.active.clone();
-        let latest = self.latest.clone();
-        let work = self.work.clone();
 
-        work.spawn_read(session, cancel.clone(), async move {
-            if cancel.is_cancelled() {
-                return;
-            }
+        self.work
+            .spawn_read(session, slot.cancel.clone(), async move {
+                if !slot.is_current() {
+                    return;
+                }
 
-            let cx = ProviderCx::with_cancel(&cancel);
-            // Tier 1: extension-based MIME detection (zero I/O).
-            // Upgrade to magic bytes if extension is ambiguous.
-            let mime = {
-                let ext_info = MimeDetector::detect_from_path(&path);
-                if ext_info.confidence == crate::services::mime::DetectionConfidence::Definitive {
-                    ext_info
-                } else {
-                    let header = provider
-                        .read_header(&path, MAGIC_BYTE_WINDOW, &cx)
-                        .await
-                        .ok();
-                    MimeDetector::detect_with_strategy(
-                        &path,
-                        header.as_deref(),
-                        crate::services::mime::DetectionStrategy::ExtensionWithFallback,
+                let cx = ProviderCx::with_cancel(&slot.cancel);
+                // Tier 1: extension-based MIME detection (zero I/O).
+                // Upgrade to magic bytes if extension is ambiguous.
+                let mime = {
+                    let ext_info = MimeDetector::detect_from_path(&path);
+                    if ext_info.confidence == crate::services::mime::DetectionConfidence::Definitive
+                    {
+                        ext_info
+                    } else {
+                        let header = cx
+                            .race(
+                                provider.scheme(),
+                                provider.read_header(&path, MAGIC_BYTE_WINDOW, &cx),
+                            )
+                            .await
+                            .ok();
+                        MimeDetector::detect_with_strategy(
+                            &path,
+                            header.as_deref(),
+                            crate::services::mime::DetectionStrategy::ExtensionWithFallback,
+                        )
+                    }
+                };
+
+                if !slot.is_current() {
+                    return;
+                }
+
+                match cx
+                    .race(
+                        provider.scheme(),
+                        metadata_registry.extract(&path, &mime, provider.as_ref(), &cx),
                     )
+                    .await
+                {
+                    Ok(extended) => {
+                        let event = Event::ExtendedMetadataLoaded {
+                            location,
+                            extended,
+                            session,
+                            request,
+                        };
+                        slot.send(&events, event, "extended metadata").await;
+                    }
+                    Err(e) => {
+                        slot.send(
+                            &events,
+                            Event::from_request_error(e, session, request),
+                            "extended metadata error",
+                        )
+                        .await;
+                    }
                 }
-            };
-
-            if cancel.is_cancelled() {
-                return;
-            }
-            if !Self::is_latest(&latest, session, request) {
-                return;
-            }
-
-            match metadata_registry
-                .extract(&path, &mime, provider.as_ref(), &cx)
-                .await
-            {
-                Ok(extended) => {
-                    let event = Event::ExtendedMetadataLoaded {
-                        location,
-                        extended,
-                        session,
-                        request,
-                    };
-                    send_or_warn_async(&events, event, "extended metadata").await;
-                }
-                Err(e) => {
-                    send_or_warn_async(
-                        &events,
-                        Event::from_request_error(e, session, request),
-                        "extended metadata error",
-                    )
-                    .await;
-                }
-            }
-
-            active.remove_if_current(session, &cancel).await;
-        });
+            });
     }
+}
 
-    fn arm_cancel(&self, session: SessionId) -> CancellationToken {
-        self.active.arm(session)
-    }
-
-    fn mark_latest(&self, session: SessionId, request: RequestId) {
-        let _ = self.latest.remove_sync(&session);
-        let _ = self.latest.insert_sync(session, request);
-    }
-
-    fn is_latest(
-        latest: &scc::HashMap<SessionId, RequestId, RandomState>,
-        session: SessionId,
-        request: RequestId,
-    ) -> bool {
-        latest
-            .read_sync(&session, |_, latest| *latest == request)
-            .unwrap_or(false)
-    }
-
-    fn cancel(&self, session: SessionId) {
-        self.active.cancel(session);
+impl PreviewCommand {
+    pub(crate) fn in_view(self, view: Option<ViewId>) -> Self {
+        match view {
+            Some(view) => Self::Scoped {
+                view,
+                command: Box::new(self),
+            },
+            None => self,
+        }
     }
 }
 
 impl Actor for Previewer {
     async fn run(self) {
-        loop {
-            match self.commands.recv_async().await {
-                Ok(PreviewCommand::Generate {
+        while let Ok(mut command) = self.commands.recv_async().await {
+            let mut view = None;
+            while let PreviewCommand::Scoped {
+                view: scoped,
+                command: inner,
+            } = command
+            {
+                view.get_or_insert(scoped);
+                command = *inner;
+            }
+            let read_view = view.unwrap_or_default();
+            match command {
+                PreviewCommand::Generate {
                     location,
                     options,
-                    event_mode,
                     session,
                     request,
-                }) => {
-                    self.dispatch_preview(location, options, event_mode, session, request)
+                    ..
+                } => {
+                    self.dispatch_preview(location, options, read_view, session, request)
                         .await;
                 }
-                Ok(PreviewCommand::LoadMetadata {
+                PreviewCommand::LoadMetadata {
                     location,
-                    event_mode,
                     session,
                     request,
-                }) => {
-                    self.dispatch_metadata(location, event_mode, session, request)
+                    ..
+                } => {
+                    self.dispatch_metadata(location, read_view, session, request)
                         .await;
                 }
-                Ok(PreviewCommand::LoadExtendedMetadata {
+                PreviewCommand::LoadExtendedMetadata {
                     location,
-                    event_mode,
                     session,
                     request,
-                }) => {
-                    self.dispatch_extended_metadata(location, event_mode, session, request)
+                    ..
+                } => {
+                    self.dispatch_extended_metadata(location, read_view, session, request)
                         .await;
                 }
-                Ok(PreviewCommand::Close(session, done)) => {
-                    self.cancel(session);
-                    self.latest.remove_sync(&session);
+                PreviewCommand::Close(session, done) => {
+                    self.reads.cancel(session, None);
                     send_or_warn(&done, Ok(()), "preview Session cleanup");
                 }
-                Ok(PreviewCommand::Cancel(session)) => {
-                    self.cancel(session);
-                }
-                Ok(PreviewCommand::ClearCache) => {
+                PreviewCommand::Cancel(session) => self.reads.cancel(session, view),
+                PreviewCommand::ClearCache => {
                     if let Ok(mut c) = self.cache.lock() {
                         c.clear();
                     }
                 }
-                Err(_) => {
-                    // Sender dropped — shut down and cancel all in-flight work.
-                    self.active.cancel_all().await;
-                    break;
-                }
+                PreviewCommand::Scoped { .. } => unreachable!(),
             }
         }
+        self.reads.cancel_all();
     }
 
     fn name(&self) -> &'static str {

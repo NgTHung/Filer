@@ -33,7 +33,7 @@ impl Module for PreviewModule {
         let (preview_tx, preview_rx) = flume::unbounded();
 
         let tx = preview_tx.clone();
-        handlers.on_builtin("preview.load", move |cmd, _ctx| {
+        handlers.on_builtin("preview.load", move |cmd, ctx| {
             if let Command::LoadPreview {
                 location,
                 options,
@@ -49,21 +49,26 @@ impl Module for PreviewModule {
                         event_mode: PreviewEventMode::Location,
                         session,
                         request,
-                    },
+                    }
+                    .in_view(ctx.view),
                     "preview.load",
                 );
             }
         });
 
         let tx = preview_tx.clone();
-        handlers.on_builtin("preview.cancel", move |cmd, _ctx| {
+        handlers.on_builtin("preview.cancel", move |cmd, ctx| {
             if let Command::CancelPreview { session } = cmd {
-                send_or_warn(&tx, PreviewCommand::Cancel(session), "preview.cancel");
+                send_or_warn(
+                    &tx,
+                    PreviewCommand::Cancel(session).in_view(ctx.view),
+                    "preview.cancel",
+                );
             }
         });
 
         let tx = preview_tx.clone();
-        handlers.on_builtin("metadata.load", move |cmd, _ctx| {
+        handlers.on_builtin("metadata.load", move |cmd, ctx| {
             if let Command::LoadMetadata {
                 location,
                 session,
@@ -77,14 +82,15 @@ impl Module for PreviewModule {
                         event_mode: PreviewEventMode::Location,
                         session,
                         request,
-                    },
+                    }
+                    .in_view(ctx.view),
                     "metadata.load",
                 );
             }
         });
 
         let tx = preview_tx.clone();
-        handlers.on_builtin("metadata.extended", move |cmd, _ctx| {
+        handlers.on_builtin("metadata.extended", move |cmd, ctx| {
             if let Command::LoadExtendedMetadata {
                 location,
                 session,
@@ -98,7 +104,8 @@ impl Module for PreviewModule {
                         event_mode: PreviewEventMode::Location,
                         session,
                         request,
-                    },
+                    }
+                    .in_view(ctx.view),
                     "metadata.extended",
                 );
             }
