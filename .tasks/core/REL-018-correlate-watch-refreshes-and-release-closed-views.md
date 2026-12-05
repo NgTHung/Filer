@@ -1,7 +1,7 @@
 ---
 id: "REL-018"
 title: "Correlate watch refreshes and release closed views"
-status: In Progress
+status: Done
 priority: "Medium"
 type: "Bug"
 parent: "core:CORE-027"
@@ -19,8 +19,8 @@ Clients need to route automatic directory refreshes to the correct view and rele
 
 ## Acceptance Criteria
 
-- [ ] Two views displaying the same Location receive watch refreshes identifiable by view and originating navigation request, after any pending foreground page.
-- [ ] Closing a view releases its navigation state and cancels its pending reads. Other views and accepted file operations continue.
-- [ ] Scoped metadata requests replace earlier loads of the same kind and view. Unscoped metadata, previews, and valid continuations retain independent lifetimes.
-- [ ] Actor commands carry view identity directly. Scanner dispatch groups its inputs and search dispatch accepts only used inputs.
-- [ ] Public regressions, API documentation, cargo fmt --check, cargo check -p filer-core, and cargo test -p filer-core cover the revised contracts.
+- [x] Two views displaying the same Location receive watch refreshes identifiable by view and originating navigation request, after any pending foreground page.
+- [x] Closing a view releases its navigation state and cancels its pending reads. Other views and accepted file operations continue.
+- [x] Scoped metadata requests replace earlier loads of the same kind and view. Unscoped metadata, previews, and valid continuations retain independent lifetimes.
+- [x] Actor commands carry view identity directly. Scanner dispatch groups its inputs and search dispatch accepts only used inputs.
+- [x] Public regressions, API documentation, cargo fmt --check, cargo check -p filer-core, and cargo test -p filer-core cover the revised contracts.
