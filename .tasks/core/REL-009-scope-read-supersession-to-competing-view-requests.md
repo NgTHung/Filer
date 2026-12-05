@@ -19,6 +19,8 @@ Apply ADR-0001 newest-intent behavior only to reads that replace the same view r
 
 The terminal client design places the parent column, active column, and inspector in one Session, so these collisions occur on ordinary cursor movement. A probe on 2026-12-05 sent `ScanLocation` for `/a` and then `/b` in one Session through the scanner actor; `/b` loaded and `/a` produced no `DirectoryLoaded` and no `Error`. Previewer shares its slot across preview, metadata, and extended-metadata work. Git status for a second directory cancels the first directory's pending status.
 
+A watched-folder change also collides with client work: the navigator starts a refresh under a Core-generated RequestId, and that refresh replaces a pending Navigate, which then receives neither a page nor an error.
+
 Extract one read-slot module keyed by Session and view, and move scanner, previewer, and Git decorations onto it in separate reviewable commits. Land the failing public regression first. Terminal results for superseded reads belong to REL-016; paging chain ownership belongs to PIPELINE-012; Git watch subscriptions belong to MODULES-007.
 
 ## Acceptance Criteria
@@ -31,6 +33,7 @@ Extract one read-slot module keyed by Session and view, and move scanner, previe
 
 - [ ] First hold LoadMetadata behind a provider barrier and start LoadPreview in the same Session, then reverse the order; each independent metadata request completes without cancelling the preview.
 - [ ] Two directory scans for different views in one Session both emit their results; a regression scanning `/a` then `/b` fails before the change.
+- [ ] Hold a Navigate listing at a provider barrier, inject a watched-folder change, and observe FsChanged while the listing is held. After releasing the barrier, the client's Navigate receives its first page under the original RequestId before any replacement page for that view.
 - [ ] Git status requests for different views in one Session both complete; a newer request for the same view still supersedes the older one.
 - [ ] Read commands identify their view so one-view clients keep current behavior and a column client can name independent views; docs/core-api.md documents the identity and its default.
 - [ ] Scanner, previewer, and Git decorations share one read-slot module instead of separate per-Session `CancelMap` and latest-request maps.

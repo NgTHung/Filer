@@ -31,3 +31,4 @@ membership does not add new release gates by itself.
 
 - [ ] REL-014, REL-015, PIPELINE-011, CORE-046, OPS-006, VFS-004, and CORE-045 close the finite executor, transfer, listing, cache, archive, and filename defects with regression evidence; VFS-003 retains its existing ownership.
 - [ ] REL-009, PIPELINE-012, REL-016, MODULES-007, and REL-017 let one Session serve several independent views: reads, paging cursors, Git subscriptions, and watches no longer collide by Session identity, and every read ends with a terminal result.
+- [ ] NAV-003, PREVIEW-005, and PIPELINE-013 keep client-visible state consistent: failed navigation leaves the current folder intact, previews follow file and option changes, and archive locations honor page requests.
