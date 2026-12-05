@@ -6,11 +6,11 @@ priority: "High"
 type: "Feature"
 parent: "tui:TUI-001"
 milestone: "0.3.1"
-depends_on: ["tui:TUI-003"]
+depends_on: ["tui:TUI-003", "core:NAV-003"]
 rules: ["CORE-LIBRARY", "SESSION-BOUNDARY", "ACTOR-LONG-WORK"]
 risk: "Medium"
 tags: ["cli", "api", "navigation", "testing", "enhancement", "ready-for-agent"]
-last_updated: "2026-12-04"
+last_updated: "2026-12-05"
 ---
 
 ## Summary
