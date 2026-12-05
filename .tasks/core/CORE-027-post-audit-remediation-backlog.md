@@ -8,7 +8,7 @@ milestone: "0.3.1"
 risk: Medium
 impact: "Owns CORE-004 audit remediations planned for 0.3.1 local excellence after 0.3.0 contracts."
 tags: [core, audit, remediation]
-last_updated: "2026-10-02"
+last_updated: "2026-12-05"
 ---
 
 ## Summary
@@ -30,3 +30,4 @@ membership does not add new release gates by itself.
 - [ ] API-018, API-019, REL-007, OPS-004, OPS-005, REL-008, and REL-009 deliver the accepted runtime decisions with public-interface regression evidence.
 
 - [ ] REL-014, REL-015, PIPELINE-011, CORE-046, OPS-006, VFS-004, and CORE-045 close the finite executor, transfer, listing, cache, archive, and filename defects with regression evidence; VFS-003 retains its existing ownership.
+- [ ] REL-009, PIPELINE-012, REL-016, MODULES-007, and REL-017 let one Session serve several independent views: reads, paging cursors, Git subscriptions, and watches no longer collide by Session identity, and every read ends with a terminal result.
