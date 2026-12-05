@@ -17,6 +17,10 @@ use crate::{Command, DirectoryLoadOptions, Event, FilerCore, LocationRef, Previe
 use tokio::time::timeout;
 
 mod git;
+mod lifecycle;
+mod navigation;
+mod paging;
+mod search;
 mod support;
 
 use support::{Call, GatedProvider, InjectedWatch, TIMEOUT, next_event};
@@ -226,5 +230,86 @@ async fn a_second_scan_view_leaves_the_first_listing_active() {
         &events,
         |event| matches!(event, Event::DirectoryPageLoaded { request, .. } if *request == first),
     )
+    .await;
+}
+
+#[tokio::test]
+async fn two_metadata_requests_in_the_same_view_are_independent() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("target");
+    std::fs::write(&path, "contents").unwrap();
+    let provider = Arc::new(GatedProvider::default());
+    let core = FilerCore::new();
+    core.load(PreviewModule::new(provider.clone()));
+    let events = core.event_receiver();
+    let session = create_session(&core, &events).await;
+    let metadata = || {
+        let request = core.next_request_id();
+        core.send(Command::LoadMetadata {
+            location: LocationRef::local(&path),
+            session,
+            request,
+        })
+        .unwrap();
+        request
+    };
+    let (entered, release) = provider.hold(Call::Metadata, &path);
+    let first = metadata();
+    timeout(TIMEOUT, entered).await.unwrap().unwrap();
+    let second = metadata();
+    let is_metadata = |event: &Event, id| matches!(event, Event::MetadataLoaded { request, .. } if *request == id);
+    next_event(&events, |event| is_metadata(event, second)).await;
+    assert!(release.send(()).is_ok());
+    next_event(&events, |event| is_metadata(event, first)).await;
+}
+
+#[tokio::test]
+async fn a_new_preview_replaces_only_the_preview_in_its_view() {
+    let root = tempfile::tempdir().unwrap();
+    let make_file = |name: &str| {
+        let path = root.path().join(name);
+        std::fs::write(&path, "contents").unwrap();
+        path
+    };
+    let a = make_file("a.txt");
+    let b = make_file("b.txt");
+    let c = make_file("c.txt");
+    let provider = Arc::new(GatedProvider::default());
+    let core = FilerCore::new();
+    core.load(PreviewModule::new(provider.clone()));
+    let events = core.event_receiver();
+    let session = create_session(&core, &events).await;
+    let preview = |path: &std::path::Path, view| {
+        let request = core.next_request_id();
+        core.send(
+            Command::LoadPreview {
+                location: LocationRef::local(path),
+                options: Some(PreviewOptions {
+                    detection_strategy: DetectionStrategy::MagicBytes,
+                    ..PreviewOptions::default()
+                }),
+                session,
+                request,
+            }
+            .in_view(crate::ViewId(view)),
+        )
+        .unwrap();
+        request
+    };
+    let is_preview =
+        |event: &Event, id| matches!(event, Event::PreviewReady { request, .. } if *request == id);
+    let (entered, mut release) = provider.hold(Call::Preview, &a);
+    let stale = preview(&a, 1);
+    timeout(TIMEOUT, entered).await.unwrap().unwrap();
+    let independent = preview(&b, 2);
+    next_event(&events, |event| is_preview(event, independent)).await;
+    assert!(!release.is_closed());
+
+    let replacement = preview(&c, 1);
+    timeout(TIMEOUT, release.closed()).await.unwrap();
+    next_event(&events, |event| {
+        assert!(!is_preview(event, stale));
+        is_preview(event, replacement)
+    })
     .await;
 }

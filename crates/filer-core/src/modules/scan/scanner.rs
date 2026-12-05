@@ -174,12 +174,13 @@ impl Scanner {
             .spawn_read(session, slot.cancel.clone(), async move {
                 if let Some(foreground) = foreground {
                     tokio::select! {
+                        biased;
                         _ = slot.cancel.cancelled() => return,
                         _ = foreground => {}
                     }
-                    if slot.cancel.is_cancelled() {
-                        return;
-                    }
+                }
+                if mode == ScanMode::WatchRefresh && !slot.is_current() {
+                    return;
                 }
                 let scan_events = ScanEvents {
                     events: &events,

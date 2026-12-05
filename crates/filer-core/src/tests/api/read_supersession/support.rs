@@ -12,6 +12,7 @@ pub const TIMEOUT: Duration = Duration::from_secs(3);
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Call {
+    Copy,
     List,
     Metadata,
     Preview,
@@ -87,6 +88,20 @@ impl FsProvider for GatedProvider {
     ) -> Result<Vec<u8>, CoreError> {
         self.wait(Call::Preview, path).await;
         self.local.read_range(path, offset, length, cx).await
+    }
+
+    async fn preflight_transfer(
+        &self,
+        src: &Path,
+        dst: &Path,
+        cx: &ProviderCx<'_>,
+    ) -> Result<(), CoreError> {
+        self.local.preflight_transfer(src, dst, cx).await
+    }
+
+    async fn copy(&self, src: &Path, dst: &Path, cx: &ProviderCx<'_>) -> Result<(), CoreError> {
+        self.wait(Call::Copy, src).await;
+        self.local.copy(src, dst, cx).await
     }
 }
 
