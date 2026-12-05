@@ -20,7 +20,7 @@ use crate::model::location::{LocationId, LocationRef};
 use crate::model::progress::{
     ProgressPhase, ProgressScope, ProgressSnapshot, ProgressStatus, ProgressTarget, ProgressUnit,
 };
-use crate::model::request::RequestId;
+use crate::model::request::{RequestId, ViewId};
 use crate::model::session::SessionId;
 use crate::pipeline::{GroupedEntries, Pipeline, PipelineConfig};
 use crate::services::dir_cache::SharedDirCache;
@@ -51,6 +51,8 @@ pub(super) struct ScanEvents<'a> {
     pub slot: &'a ReadSlot,
     pub session: SessionId,
     pub request: RequestId,
+    pub view: ViewId,
+    pub refresh_of: Option<RequestId>,
 }
 
 pub(super) struct ScanResources<'a> {
@@ -209,6 +211,8 @@ pub(super) async fn emit_page_result(
                 page: page_state.clone(),
                 session,
                 request,
+                view: scan_events.view,
+                refresh_of: scan_events.refresh_of,
             },
             context,
         )

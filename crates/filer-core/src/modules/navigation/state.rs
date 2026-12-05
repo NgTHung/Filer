@@ -19,6 +19,7 @@ use rapidhash::RapidHashMap;
 use serde::{Deserialize, Serialize};
 
 use crate::model::location::{LocationId, LocationRef, LocationRoute};
+use crate::model::request::RequestId;
 use crate::pipeline::{Pipeline, PipelineConfig};
 
 /// Navigation state sent to clients after a state change.
@@ -71,6 +72,7 @@ impl NavigationEntry {
 /// Per-session navigation state.
 #[derive(Debug)]
 pub struct NavigatorState {
+    pub(crate) listing_request: Option<RequestId>,
     /// Current provider-aware location.
     pub current: Option<LocationRef>,
     /// Navigation history stores complete provider-aware locations.
@@ -96,6 +98,7 @@ impl NavigatorState {
         let mut history = VecDeque::new();
         history.reserve_exact(limit);
         Self {
+            listing_request: None,
             current: None,
             history,
             history_index: 0,

@@ -7,7 +7,6 @@ use std::sync::Arc;
 
 use crate::model::fs_change::FsChangeKind;
 use crate::modules::navigation::NavigationModule;
-use crate::modules::navigation::navigator::NavCommand;
 use crate::modules::preview::PreviewModule;
 use crate::modules::scan::ScanModule;
 use crate::modules::watch::WatchModule;
@@ -86,14 +85,18 @@ async fn preview_and_metadata_can_complete_in_either_order() {
 }
 
 #[tokio::test]
-async fn a_watched_change_refreshes_after_the_pending_navigation_page() {
+async fn a_watched_change_refreshes_each_view_after_its_pending_navigation_page() {
+    use crate::pipeline::config::FilterConfig;
+    use crate::{PipelineConfig, RequestId, ViewId};
+
     let root = tempfile::tempdir().unwrap();
     let path = root.path();
+    std::fs::write(path.join("entry.txt"), "").unwrap();
+    std::fs::write(path.join("entry.rs"), "").unwrap();
     let location = LocationRef::local(path);
     let provider = Arc::new(GatedProvider::default());
     let scan = ScanModule::new(provider.clone());
     let nav = NavigationModule::new(scan.sender());
-    let nav_tx = nav.sender();
     let (watch_tx, watch_rx) = flume::bounded(1);
     let watch = WatchModule::with_refresh(Arc::new(InjectedWatch(watch_tx)), nav.sender());
     let core = FilerCore::new();
@@ -102,7 +105,6 @@ async fn a_watched_change_refreshes_after_the_pending_navigation_page() {
     core.load(watch);
     let events = core.event_receiver();
     let session = create_session(&core, &events).await;
-    let other_session = create_session(&core, &events).await;
 
     core.send(Command::Watch {
         location: location.clone(),
@@ -114,64 +116,95 @@ async fn a_watched_change_refreshes_after_the_pending_navigation_page() {
         .await
         .unwrap()
         .unwrap();
-    let (entered, release) = provider.hold(Call::List, path);
-    let request = core.next_request_id();
-    core.send(Command::Navigate {
-        location,
-        session,
-        request,
-    })
-    .unwrap();
-    timeout(TIMEOUT, entered).await.unwrap().unwrap();
-    let is_state = |event: &Event| matches!(event, Event::CurrentNavigateState { session: actual, .. } if *actual == session);
-    next_event(&events, is_state).await;
-    for file in ["first.txt", "second.txt"] {
-        changes
-            .send(FsChange {
-                path: path.join(file),
-                kind: FsChangeKind::Created,
-            })
-            .unwrap();
-        next_event(
-            &events,
-            |event| matches!(event, Event::FsChanged { session: actual, .. } if *actual == session),
+
+    let navigate = |view, extension: &str| {
+        core.send(
+            Command::SetPipeline {
+                session,
+                config: PipelineConfig::new()
+                    .filter(FilterConfig::only_extensions(vec![extension.into()])),
+            }
+            .in_view(view),
         )
-        .await;
-    }
-    // The second change fences the first invalidation on the navigator channel.
-    nav_tx
-        .send(NavCommand::GetState(session, Default::default()))
         .unwrap();
-    next_event(&events, is_state).await;
-    let fence = core.next_request_id();
-    core.send(Command::Scan {
-        location: LocationRef::local(path),
-        session: other_session,
-        pipeline: Default::default(),
-        load: DirectoryLoadOptions::default(),
-        request: fence,
+        let request = core.next_request_id();
+        core.send(
+            Command::Navigate {
+                location: location.clone(),
+                session,
+                request,
+            }
+            .in_view(view),
+        )
+        .unwrap();
+        request
+    };
+    let rust = ViewId(1);
+    let text = ViewId(2);
+    let rust_request = navigate(rust, "rs");
+    next_event(&events, |event| {
+        matches!(event, Event::DirectoryPageLoaded {
+        view, request, refresh_of: None, ..
+    } if *view == rust && *request == rust_request)
     })
-    .unwrap();
+    .await;
+
+    let (entered, release) = provider.hold(Call::List, path);
+    let text_request = navigate(text, "txt");
+    timeout(TIMEOUT, entered).await.unwrap().unwrap();
+    changes
+        .send(FsChange {
+            path: path.join("entry.txt"),
+            kind: FsChangeKind::Modified,
+        })
+        .unwrap();
     next_event(
         &events,
-        |event| {
-            assert!(!matches!(event, Event::DirectoryPageLoaded { session: actual, .. } if *actual == session), "a refresh completed while the client listing was held");
-            matches!(event, Event::DirectoryPageLoaded { request, .. } if *request == fence)
-        },
+        |event| matches!(event, Event::FsChanged { session: actual, .. } if *actual == session),
     )
     .await;
-    let _ = release.send(());
-    let is_page = |event: &Event| matches!(event, Event::DirectoryPageLoaded { session: actual, .. } if *actual == session);
-    let first = next_event(&events, is_page).await;
+
+    let verify_refresh = |event: Event, expected_view, origin: RequestId, name: &str| {
+        let Event::DirectoryPageLoaded {
+            view,
+            request,
+            refresh_of,
+            groups,
+            parent,
+            ..
+        } = event
+        else {
+            panic!("expected a directory page");
+        };
+        assert_eq!(view, expected_view);
+        assert_eq!(parent, location);
+        assert_eq!(refresh_of, Some(origin));
+        assert_ne!(request, origin);
+        let names: Vec<_> = groups
+            .groups
+            .iter()
+            .flat_map(|group| &group.nodes)
+            .map(|entry| entry.name.as_str())
+            .collect();
+        assert_eq!(names, [name]);
+    };
+
+    // A completed refresh in the other view fences the watch invalidation while
+    // the text view is held.
+    let is_page = |event: &Event| matches!(event, Event::DirectoryPageLoaded { .. });
+    let rust_refresh = next_event(&events, is_page).await;
+    verify_refresh(rust_refresh, rust, rust_request, "entry.rs");
+    assert!(release.send(()).is_ok());
+
+    let original = next_event(&events, is_page).await;
     assert!(
-        matches!(first, Event::DirectoryPageLoaded { request: actual, .. } if actual == request),
-        "{first:?}"
+        matches!(original, Event::DirectoryPageLoaded {
+        view, request, refresh_of: None, ..
+    } if view == text && request == text_request),
+        "{original:?}"
     );
-    let refresh = next_event(&events, is_page).await;
-    assert!(
-        matches!(refresh, Event::DirectoryPageLoaded { request: actual, .. } if actual != request),
-        "{refresh:?}"
-    );
+    let text_refresh = next_event(&events, is_page).await;
+    verify_refresh(text_refresh, text, text_request, "entry.txt");
 }
 
 async fn create_session(

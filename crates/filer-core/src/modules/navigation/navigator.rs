@@ -170,6 +170,7 @@ impl Navigator {
                 self.sessions
                     .update_async(&key, |_, state| {
                         state.navigate_location(location_ref.clone());
+                        state.listing_request = Some(request);
                         send_or_warn(
                             &self.scanner_tx,
                             ScanCommand::ScanLocation {
@@ -269,7 +270,7 @@ impl Navigator {
                 self.get_or_init(key).await;
                 let error = self
                     .sessions
-                    .read_async(&key, |_key, state| {
+                    .update_async(&key, |_key, state| {
                         if state.current.is_some() {
                             Self::trigger_current_refresh_scan(
                                 key,
@@ -344,10 +345,12 @@ impl Navigator {
                     .iter_async(|&(session, view), state| {
                         if let Some(current) = &state.current
                             && current.identity() == location_id
+                            && let Some(refresh_of) = state.listing_request
                         {
                             send_or_warn(
                                 &self.scanner_tx,
                                 ScanCommand::WatchRefresh {
+                                    refresh_of,
                                     location: current.clone(),
                                     session,
                                     view,
@@ -386,13 +389,14 @@ impl Navigator {
 
     fn trigger_current_scan(
         (session, view): NavigationView,
-        state: &NavigatorState,
+        state: &mut NavigatorState,
         scanner_tx: Sender<ScanCommand>,
         request: RequestId,
     ) {
         let Some(location) = state.current.clone() else {
             return;
         };
+        state.listing_request = Some(request);
         send_or_warn(
             &scanner_tx,
             ScanCommand::ScanLocation {
@@ -409,13 +413,14 @@ impl Navigator {
 
     fn trigger_current_refresh_scan(
         (session, view): NavigationView,
-        state: &NavigatorState,
+        state: &mut NavigatorState,
         scanner_tx: Sender<ScanCommand>,
         request: RequestId,
     ) {
         let Some(location) = state.current.clone() else {
             return;
         };
+        state.listing_request = Some(request);
         send_or_warn(
             &scanner_tx,
             ScanCommand::RefreshLocation {

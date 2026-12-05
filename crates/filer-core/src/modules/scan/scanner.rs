@@ -43,6 +43,7 @@ pub enum ScanCommand {
     },
     #[doc(hidden)]
     WatchRefresh {
+        refresh_of: RequestId,
         location: LocationRef,
         session: SessionId,
         view: ViewId,
@@ -144,8 +145,12 @@ impl Scanner {
             return;
         }
 
+        let refresh_of = match mode {
+            ScanMode::WatchRefresh(origin) => Some(origin),
+            _ => None,
+        };
         let kind = match (mode, &load.mode) {
-            (ScanMode::WatchRefresh, _) => ReadKind::WatchRefresh,
+            (ScanMode::WatchRefresh(_), _) => ReadKind::WatchRefresh,
             (
                 _,
                 DirectoryLoadMode::Page {
@@ -175,7 +180,7 @@ impl Scanner {
                         _ = foreground => {}
                     }
                 }
-                if mode == ScanMode::WatchRefresh && !slot.is_current() {
+                if refresh_of.is_some() && !slot.is_current() {
                     return;
                 }
                 let scan_events = ScanEvents {
@@ -183,6 +188,8 @@ impl Scanner {
                     slot: &slot,
                     session,
                     request,
+                    view,
+                    refresh_of,
                 };
                 let parent_location = LocationRef::from(&location);
                 match route {
@@ -243,7 +250,7 @@ struct ScanRequest {
 enum ScanMode {
     Scan,
     Refresh,
-    WatchRefresh,
+    WatchRefresh(RequestId),
 }
 
 impl Actor for Scanner {
@@ -293,6 +300,7 @@ impl Actor for Scanner {
                     .await;
                 }
                 ScanCommand::WatchRefresh {
+                    refresh_of,
                     location,
                     session,
                     view,
@@ -307,7 +315,7 @@ impl Actor for Scanner {
                             load: DirectoryLoadOptions::default(),
                             request: RequestId::new(),
                         },
-                        ScanMode::WatchRefresh,
+                        ScanMode::WatchRefresh(refresh_of),
                     )
                     .await;
                 }
