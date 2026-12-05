@@ -200,6 +200,7 @@ impl Module for GitDecorationsModule {
                             parent: request.parent.clone(),
                             visible: request.visible.clone(),
                             session,
+                            view: context.view.unwrap_or_default(),
                             request: request.request,
                         },
                         "git status",

@@ -16,6 +16,7 @@ use crate::vfs::watch::FsChange;
 use crate::{Command, DirectoryLoadOptions, Event, FilerCore, LocationRef, PreviewOptions};
 use tokio::time::timeout;
 
+mod git;
 mod support;
 
 use support::{Call, GatedProvider, InjectedWatch, TIMEOUT, next_event};
