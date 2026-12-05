@@ -248,14 +248,28 @@ impl Previewer {
         }
     }
 
+    fn metadata_slot(
+        &self,
+        session: SessionId,
+        view: Option<ViewId>,
+        kind: ReadKind,
+    ) -> crate::actors::read_slots::ReadSlot {
+        let kind = if view.is_some() {
+            kind
+        } else {
+            ReadKind::independent()
+        };
+        self.reads.arm(session, view.unwrap_or_default(), kind)
+    }
+
     async fn dispatch_metadata(
         &self,
         location_ref: LocationRef,
-        view: ViewId,
+        view: Option<ViewId>,
         session: SessionId,
         request: RequestId,
     ) {
-        let slot = self.reads.arm(session, view, ReadKind::Metadata(request));
+        let slot = self.metadata_slot(session, view, ReadKind::Metadata);
         let Some((location, path)) = self
             .resolve_location_path(
                 &location_ref,
@@ -305,13 +319,11 @@ impl Previewer {
     async fn dispatch_extended_metadata(
         &self,
         location_ref: LocationRef,
-        view: ViewId,
+        view: Option<ViewId>,
         session: SessionId,
         request: RequestId,
     ) {
-        let slot = self
-            .reads
-            .arm(session, view, ReadKind::ExtendedMetadata(request));
+        let slot = self.metadata_slot(session, view, ReadKind::ExtendedMetadata);
         let Some((location, path)) = self
             .resolve_location_path(
                 &location_ref,
@@ -433,7 +445,7 @@ impl Actor for Previewer {
                     request,
                     ..
                 } => {
-                    self.dispatch_metadata(location, read_view, session, request)
+                    self.dispatch_metadata(location, view, session, request)
                         .await;
                 }
                 PreviewCommand::LoadExtendedMetadata {
@@ -442,7 +454,7 @@ impl Actor for Previewer {
                     request,
                     ..
                 } => {
-                    self.dispatch_extended_metadata(location, read_view, session, request)
+                    self.dispatch_extended_metadata(location, view, session, request)
                         .await;
                 }
                 PreviewCommand::Close(session, done) => {

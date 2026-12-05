@@ -155,7 +155,7 @@ impl Scanner {
                 DirectoryLoadMode::Page {
                     cursor: Some(_), ..
                 },
-            ) => ReadKind::Continuation(request),
+            ) => ReadKind::independent(),
             _ => {
                 self.reads
                     .cancel_kind(session, view, ReadKind::WatchRefresh);

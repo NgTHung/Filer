@@ -16,6 +16,7 @@
 //! assert_eq!(request.key(), "navigate");
 //! ```
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use rapidhash::RapidHashMap;
@@ -25,15 +26,23 @@ use crate::actors::cancel::CancellationToken;
 use crate::api::event_sink::EventSink;
 use crate::model::session::SessionId;
 use crate::utils::channel::send_or_warn_async;
-use crate::{Event, RequestId, ViewId};
+use crate::{Event, ViewId};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum ReadKind {
     Primary,
-    Continuation(RequestId),
-    Metadata(RequestId),
-    ExtendedMetadata(RequestId),
+    Metadata,
+    ExtendedMetadata,
+    Independent(u64),
     WatchRefresh,
+}
+
+impl ReadKind {
+    /// Give independent work a slot even when callers reuse a correlation ID.
+    pub(crate) fn independent() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        Self::Independent(NEXT.fetch_add(1, Ordering::Relaxed))
+    }
 }
 
 type ReadKey = (SessionId, ViewId, ReadKind);
