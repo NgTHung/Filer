@@ -3,7 +3,7 @@ use crate::ViewId;
 use crate::modules::operations::OperationsModule;
 
 #[tokio::test]
-async fn view_cancellation_and_session_closure_leave_an_accepted_copy_running() {
+async fn view_and_session_cleanup_leave_an_accepted_copy_running() {
     let root = tempfile::tempdir().unwrap();
     let first = root.path().join("first");
     let second = root.path().join("second");
@@ -57,6 +57,21 @@ async fn view_cancellation_and_session_closure_leave_an_accepted_copy_running() 
     core.send(Command::CancelScan { session }.in_view(ViewId(1)))
         .unwrap();
     timeout(TIMEOUT, first_release.closed()).await.unwrap();
+    assert!(!second_release.is_closed());
+    assert!(!copy_release.is_closed());
+
+    let close = core.next_request_id();
+    core.send(Command::CloseView {
+        session,
+        view: ViewId(1),
+        request: close,
+    })
+    .unwrap();
+    next_event(
+        &events,
+        |event| matches!(event, Event::ViewClosed { request, .. } if *request == close),
+    )
+    .await;
     assert!(!second_release.is_closed());
     assert!(!copy_release.is_closed());
 

@@ -24,6 +24,8 @@ use crate::{MetadataRegistry, PreviewOptions, PreviewRegistry};
 pub enum PreviewCommand {
     #[doc(hidden)]
     Close(SessionId, crate::api::module::CloseAck),
+    #[doc(hidden)]
+    CloseView((SessionId, ViewId), crate::api::module::CloseAck),
     /// Generate preview for a file
     Generate {
         view: ViewId,
@@ -435,6 +437,10 @@ impl Actor for Previewer {
                 } => {
                     self.dispatch_extended_metadata(location, view, session, request)
                         .await;
+                }
+                PreviewCommand::CloseView((session, view), done) => {
+                    self.reads.close_view(session, view);
+                    send_or_warn(&done, Ok(()), "previewer view cleanup");
                 }
                 PreviewCommand::Close(session, done) => {
                     self.reads.cancel(session, None);

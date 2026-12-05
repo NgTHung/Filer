@@ -208,6 +208,12 @@ impl Module for GitDecorationsModule {
                 })
             });
 
+        ctx.handlers.on_view_read_cleanup(
+            "git-decorations",
+            self.command_tx.clone(),
+            GitDecorationCommand::CloseView,
+        );
+
         ctx.handlers.on_cleanup(
             "git-decorations",
             self.command_tx.clone(),

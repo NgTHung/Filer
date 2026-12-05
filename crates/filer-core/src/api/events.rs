@@ -171,6 +171,13 @@ pub enum Event {
     /// The Session has settled accepted mutations and released its resources.
     SessionDestroyed(SessionId),
 
+    /// Core has released navigation state and signalled cancellation of the view's reads.
+    ViewClosed {
+        session: SessionId,
+        view: ViewId,
+        request: RequestId,
+    },
+
     CurrentNavigateState {
         session: SessionId,
         state: NavState,

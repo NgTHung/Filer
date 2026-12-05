@@ -4,17 +4,9 @@
 //! produces the same view result. The worker holds its slot until it publishes
 //! its result or Session closure drops its future.
 //!
-//! ```
-//! use filer_core::{Command, LocationRef, RequestId, ViewId};
-//! use filer_core::model::session::SessionId;
-//!
-//! let request = Command::Navigate {
-//!     location: LocationRef::local("/tmp"),
-//!     session: SessionId::DEFAULT,
-//!     request: RequestId::new(),
-//! }.in_view(ViewId(1));
-//! assert_eq!(request.key(), "navigate");
-//! ```
+//! Scopes can be replaceable by purpose or independent of one another. A
+//! waiting refresh observes the foreground slot leaving, so its provider
+//! listing can start even if the foreground request ends in an error.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -106,6 +98,16 @@ impl ReadSlots {
                 active.cancel.cancel();
             }
         }
+    }
+
+    pub(crate) fn close_view(&self, session: SessionId, view: ViewId) {
+        self.lock().retain(|&(owner, active_view, _), slot| {
+            let keep = owner != session || active_view != view;
+            if !keep {
+                slot.cancel.cancel();
+            }
+            keep
+        });
     }
 
     pub(crate) fn cancel_all(&self) {

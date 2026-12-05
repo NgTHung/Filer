@@ -70,8 +70,9 @@ struct Handler {
 /// (e.g., Navigator removes its session entry, Watcher stops watches).
 type DestroyHookFn = Arc<dyn Fn(SessionId, &HandlerContext) + Send + Sync>;
 type CloseFuture = Pin<Box<dyn Future<Output = Result<(), CoreError>> + Send>>;
-type CloseHook = Arc<dyn Fn(SessionId) -> CloseFuture + Send + Sync>;
-type CloseHooks = std::sync::Mutex<Vec<CloseHook>>;
+type CloseHook<K> = Arc<dyn Fn(K) -> CloseFuture + Send + Sync>;
+type CloseHooks<K> = std::sync::Mutex<Vec<CloseHook<K>>>;
+type ViewKey = (SessionId, crate::ViewId);
 
 pub(crate) type CloseAck = flume::Sender<Result<(), CoreError>>;
 
@@ -88,8 +89,10 @@ pub(crate) type CloseAck = flume::Sender<Result<(), CoreError>>;
 pub struct HandlerRegistry {
     handlers: scc::HashMap<String, Arc<Handler>, RandomState>,
     destroy_hooks: std::sync::Mutex<Vec<DestroyHookFn>>,
-    cleanup_hooks: CloseHooks,
-    drain_hooks: CloseHooks,
+    cleanup_hooks: CloseHooks<SessionId>,
+    drain_hooks: CloseHooks<SessionId>,
+    view_navigation_hooks: CloseHooks<ViewKey>,
+    view_read_hooks: CloseHooks<ViewKey>,
 }
 
 impl Default for HandlerRegistry {
@@ -105,6 +108,8 @@ impl HandlerRegistry {
             destroy_hooks: std::sync::Mutex::new(Vec::new()),
             cleanup_hooks: CloseHooks::default(),
             drain_hooks: CloseHooks::default(),
+            view_navigation_hooks: CloseHooks::default(),
+            view_read_hooks: CloseHooks::default(),
         }
     }
 
@@ -193,30 +198,48 @@ impl HandlerRegistry {
         Self::register_close(&self.drain_hooks, actor, tx, close);
     }
 
-    fn register_close<C: Send + 'static>(
-        hooks: &CloseHooks,
+    pub(crate) fn on_view_navigation_cleanup<C: Send + 'static>(
+        &self,
         actor: &'static str,
         tx: flume::Sender<C>,
-        close: fn(SessionId, CloseAck) -> C,
+        close: fn(ViewKey, CloseAck) -> C,
+    ) {
+        Self::register_close(&self.view_navigation_hooks, actor, tx, close);
+    }
+
+    pub(crate) fn on_view_read_cleanup<C: Send + 'static>(
+        &self,
+        actor: &'static str,
+        tx: flume::Sender<C>,
+        close: fn(ViewKey, CloseAck) -> C,
+    ) {
+        Self::register_close(&self.view_read_hooks, actor, tx, close);
+    }
+
+    pub(crate) async fn cleanup_view(&self, key: ViewKey) -> Result<(), CoreError> {
+        // The navigator can enqueue a scan until it removes the view.
+        let navigation = Self::run_close_hooks(&self.view_navigation_hooks, key).await;
+        navigation.and(Self::run_close_hooks(&self.view_read_hooks, key).await)
+    }
+
+    fn register_close<K: 'static, C: Send + 'static>(
+        hooks: &CloseHooks<K>,
+        actor: &'static str,
+        tx: flume::Sender<C>,
+        close: fn(K, CloseAck) -> C,
     ) {
         hooks
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .push(Arc::new(move |session| {
+            .push(Arc::new(move |key| {
                 let (done, result) = flume::bounded(1);
-                let sent = tx.send(close(session, done)).is_ok();
+                let sent = tx.send(close(key, done)).is_ok();
                 Box::pin(async move {
                     if !sent {
-                        return Err(CoreError::actor(
-                            actor,
-                            "Session close command channel closed",
-                        ));
+                        return Err(CoreError::actor(actor, "Cleanup command channel closed"));
                     }
                     result.recv_async().await.map_err(|_| {
-                        CoreError::actor(
-                            actor,
-                            "Actor stopped before acknowledging Session closure",
-                        )
+                        CoreError::actor(actor, "Actor stopped before acknowledging cleanup")
                     })?
                 })
             }));
@@ -230,9 +253,9 @@ impl HandlerRegistry {
         Self::run_close_hooks(&self.drain_hooks, session).await
     }
 
-    async fn run_close_hooks(hooks: &CloseHooks, session: SessionId) -> Result<(), CoreError> {
+    async fn run_close_hooks<K: Copy>(hooks: &CloseHooks<K>, key: K) -> Result<(), CoreError> {
         let hooks = hooks.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        let pending: Vec<_> = hooks.iter().map(|hook| hook(session)).collect();
+        let pending: Vec<_> = hooks.iter().map(|hook| hook(key)).collect();
         let mut result = Ok(());
         for close in pending {
             result = result.and(close.await);

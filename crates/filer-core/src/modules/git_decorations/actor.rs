@@ -27,6 +27,8 @@ use crate::vfs::watch::{FsChange, WatchHandle, WatchProvider};
 pub(crate) enum GitDecorationCommand {
     #[doc(hidden)]
     Close(SessionId, crate::api::module::CloseAck),
+    #[doc(hidden)]
+    CloseView((SessionId, ViewId), crate::api::module::CloseAck),
     Status {
         parent: LocationRef,
         visible: Vec<LocationRef>,
@@ -37,6 +39,7 @@ pub(crate) enum GitDecorationCommand {
 }
 
 struct WorkerResult {
+    view: ViewId,
     slot: ReadSlot,
     session: SessionId,
     request: RequestId,
@@ -45,6 +48,7 @@ struct WorkerResult {
 }
 
 struct Subscription {
+    view: ViewId,
     request: RequestId,
     targets: Vec<GitDecorationTarget>,
     repository: GitRepository,
@@ -176,7 +180,7 @@ impl GitDecorationsActor {
             tokio::select! {
                 biased;
                 _ = cancel.cancelled() => {}
-                sent = result_tx.send_async(WorkerResult { slot, session, request, targets, result }) => {
+                sent = result_tx.send_async(WorkerResult { view, slot, session, request, targets, result }) => {
                     if sent.is_err() {
                         tracing::debug!("Git decoration result receiver closed");
                     }
@@ -227,6 +231,7 @@ impl GitDecorationsActor {
             self.subscriptions.insert(
                 worker.session,
                 Subscription {
+                    view: worker.view,
                     request: worker.request,
                     targets: worker.targets,
                     repository,
@@ -387,6 +392,15 @@ impl Actor for GitDecorationsActor {
                     match command {
                         Ok(GitDecorationCommand::Status { parent, visible, session, view, request }) => {
                             self.dispatch_status(parent, visible, session, view, request).await;
+                        }
+                        Ok(GitDecorationCommand::CloseView((session, view), done)) => {
+                            self.reads.close_view(session, view);
+                            let result = if self.subscriptions.get(&session).is_some_and(|subscription| subscription.view == view) {
+                                self.remove_subscription(session).await
+                            } else {
+                                Ok(())
+                            };
+                            send_or_warn(&done, result, "git decoration view cleanup");
                         }
                         Ok(GitDecorationCommand::Close(session, done)) => {
                             let result = self.destroy_session(session).await;

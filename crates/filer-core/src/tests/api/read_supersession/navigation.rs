@@ -63,3 +63,101 @@ async fn navigation_replaces_its_view_and_refresh_uses_that_views_location() {
         matches!(result, Event::DirectoryPageLoaded { parent, .. } if parent == LocationRef::local(&b))
     );
 }
+
+#[tokio::test]
+async fn closing_a_view_stops_its_listing_and_releases_its_navigation_state() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path();
+    let location = LocationRef::local(path);
+    let provider = Arc::new(GatedProvider::default());
+    let scan = ScanModule::new(provider.clone());
+    let nav = NavigationModule::new(scan.sender());
+    let (watch_tx, watch_rx) = flume::bounded(1);
+    let watch = WatchModule::with_refresh(Arc::new(InjectedWatch(watch_tx)), nav.sender());
+    let core = FilerCore::new();
+    core.load(scan);
+    core.load(nav);
+    core.load(watch);
+    let events = core.event_receiver();
+    let session = create_session(&core, &events).await;
+    core.send(Command::Watch {
+        location: location.clone(),
+        session,
+        request: core.next_request_id(),
+    })
+    .unwrap();
+    let changes = timeout(TIMEOUT, watch_rx.recv_async())
+        .await
+        .unwrap()
+        .unwrap();
+
+    let closed = ViewId(1);
+    let open = ViewId(2);
+    let navigate = |view| {
+        let request = core.next_request_id();
+        core.send(
+            Command::Navigate {
+                location: location.clone(),
+                session,
+                request,
+            }
+            .in_view(view),
+        )
+        .unwrap();
+        request
+    };
+    let open_request = navigate(open);
+    next_event(&events, |event| matches!(event, Event::DirectoryPageLoaded { request, .. } if *request == open_request)).await;
+    let (entered, mut release) = provider.hold(Call::List, path);
+    let abandoned = navigate(closed);
+    timeout(TIMEOUT, entered).await.unwrap().unwrap();
+
+    let close = core.next_request_id();
+    core.send(Command::CloseView {
+        session,
+        view: closed,
+        request: close,
+    })
+    .unwrap();
+    next_event(&events, |event| {
+        matches!(event, Event::ViewClosed { session: owner, view, request }
+        if *owner == session && *view == closed && *request == close)
+    })
+    .await;
+    timeout(TIMEOUT, release.closed()).await.unwrap();
+
+    let refresh = core.next_request_id();
+    core.send(
+        Command::Refresh {
+            session,
+            request: refresh,
+        }
+        .in_view(closed),
+    )
+    .unwrap();
+    next_event(&events, |event| matches!(event, Event::Error { code: crate::ErrorCode::NavigationUnavailable, request: Some(request), .. }
+        if *request == refresh)).await;
+
+    changes
+        .send(FsChange {
+            path: path.join("entry.txt"),
+            kind: FsChangeKind::Created,
+        })
+        .unwrap();
+    next_event(&events, |event| {
+        if let Event::DirectoryPageLoaded {
+            view,
+            request,
+            refresh_of,
+            ..
+        } = event
+        {
+            assert_ne!(*view, closed);
+            assert_ne!(*request, abandoned);
+            assert_eq!(*refresh_of, Some(open_request));
+            return true;
+        }
+        false
+    })
+    .await;
+}

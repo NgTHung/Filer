@@ -36,6 +36,8 @@ pub enum SearchEventMode {
 pub enum SearchCommand {
     #[doc(hidden)]
     Close(SessionId, crate::api::module::CloseAck),
+    #[doc(hidden)]
+    CloseView((SessionId, ViewId), crate::api::module::CloseAck),
     Search {
         view: ViewId,
         query: SearchQuery,
@@ -210,6 +212,10 @@ impl Actor for Searcher {
     async fn run(self) {
         while let Ok(command) = self.commands.recv_async().await {
             match command {
+                SearchCommand::CloseView((session, view), done) => {
+                    self.reads.close_view(session, view);
+                    send_or_warn(&done, Ok(()), "searcher view cleanup");
+                }
                 SearchCommand::Close(session, done) => {
                     self.reads.cancel(session, None);
                     send_or_warn(&done, Ok(()), "search Session cleanup");

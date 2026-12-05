@@ -239,6 +239,11 @@ built_in_wire_commands! {
     Handshake {
         request: RequestId,
     },
+    CloseView {
+        session: SessionId,
+        view: ViewId,
+        request: RequestId,
+    },
 }
 
 /// Failure converting a runtime command into its built-in wire DTO.

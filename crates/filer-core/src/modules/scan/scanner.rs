@@ -25,6 +25,8 @@ use super::paging::PagingSessions;
 pub enum ScanCommand {
     #[doc(hidden)]
     Close(SessionId, crate::api::module::CloseAck),
+    #[doc(hidden)]
+    CloseView((SessionId, ViewId), crate::api::module::CloseAck),
     ScanLocation {
         view: ViewId,
         location: LocationRef,
@@ -318,6 +320,10 @@ impl Actor for Scanner {
                         ScanMode::WatchRefresh(refresh_of),
                     )
                     .await;
+                }
+                ScanCommand::CloseView((session, view), done) => {
+                    self.reads.close_view(session, view);
+                    send_or_warn(&done, Ok(()), "scanner view cleanup");
                 }
                 ScanCommand::Close(session, done) => {
                     self.cancel_scan(session, None);

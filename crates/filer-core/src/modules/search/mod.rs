@@ -76,6 +76,8 @@ impl Module for SearchModule {
             }
         });
 
+        handlers.on_view_read_cleanup("searcher", search_tx.clone(), SearchCommand::CloseView);
+
         handlers.on_cleanup("searcher", search_tx.clone(), SearchCommand::Close);
 
         let searcher = searcher::Searcher::new(

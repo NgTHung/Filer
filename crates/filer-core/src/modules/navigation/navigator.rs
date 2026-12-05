@@ -12,7 +12,7 @@ use rapidhash::fast::RandomState;
 use crate::actors::Actor;
 use crate::api::event_sink::EventSink;
 use crate::model::directory::DirectoryLoadOptions;
-use crate::model::location::{LocationId, LocationRef, LocationRoute};
+use crate::model::location::{LocationRef, LocationRoute};
 use crate::model::registry::NodeRegistry;
 use crate::model::request::{RequestId, ViewId};
 use crate::model::session::SessionId;
@@ -28,6 +28,8 @@ pub use super::state::{NavState, NavigatorState};
 pub enum NavCommand {
     #[doc(hidden)]
     Close(SessionId, crate::api::module::CloseAck),
+    #[doc(hidden)]
+    CloseView((SessionId, ViewId), crate::api::module::CloseAck),
     /// Navigate to a provider-aware location.
     NavigateToLocation {
         view: ViewId,
@@ -71,7 +73,6 @@ pub struct Navigator {
     events: EventSink,
     scanner_tx: Sender<ScanCommand>,
     sessions: Arc<scc::HashMap<NavigationView, NavigatorState, RandomState>>,
-    location_cache: Arc<scc::HashSet<LocationId, RandomState>>,
     register: NodeRegistry,
 }
 
@@ -87,7 +88,6 @@ impl Navigator {
             events: events.into(),
             scanner_tx,
             sessions: Arc::new(scc::HashMap::with_hasher(RandomState::new())),
-            location_cache: Arc::new(scc::HashSet::with_hasher(RandomState::new())),
             register,
         }
     }
@@ -166,7 +166,6 @@ impl Navigator {
                 }
 
                 let location_ref = LocationRef::from(&location);
-                let _ = self.location_cache.insert_async(location.id()).await;
                 self.sessions
                     .update_async(&key, |_, state| {
                         state.navigate_location(location_ref.clone());
@@ -338,9 +337,6 @@ impl Navigator {
                     return;
                 };
                 let location_id = location.id();
-                if !self.location_cache.contains_async(&location_id).await {
-                    return;
-                }
                 self.sessions
                     .iter_async(|&(session, view), state| {
                         if let Some(current) = &state.current
@@ -362,6 +358,10 @@ impl Navigator {
                         true
                     })
                     .await;
+            }
+            NavCommand::CloseView(key, done) => {
+                self.sessions.remove_async(&key).await;
+                send_or_warn(&done, Ok(()), "navigator view cleanup");
             }
             NavCommand::Close(session, done) => {
                 self.sessions

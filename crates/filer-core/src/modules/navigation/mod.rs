@@ -149,6 +149,12 @@ impl Module for NavigationModule {
             }
         });
 
+        handlers.on_view_navigation_cleanup(
+            "navigator",
+            self.nav_tx.clone(),
+            NavCommand::CloseView,
+        );
+
         handlers.on_cleanup("navigator", self.nav_tx.clone(), NavCommand::Close);
 
         let navigator = Navigator::new(

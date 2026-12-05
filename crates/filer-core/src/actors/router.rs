@@ -95,6 +95,24 @@ impl CommandRouter {
 
         Self::trace_dispatch(&command);
 
+        if let Command::CloseView {
+            session,
+            view,
+            request,
+        } = *command.unscoped()
+        {
+            let event = match self.handlers.cleanup_view((session, view)).await {
+                Ok(()) => Event::ViewClosed {
+                    session,
+                    view,
+                    request,
+                },
+                Err(error) => Event::from_request_error(error, session, request),
+            };
+            send_or_warn_async(&self.ctx.events, event, "close view").await;
+            return;
+        }
+
         if let Some(command) = self.handlers.dispatch_or_return(command, &self.ctx).await {
             if let Some(session) = session {
                 let error = CoreError::unsupported_operation(format!(

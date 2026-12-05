@@ -26,6 +26,7 @@ Every public command that names a file uses `LocationRef`. The dispatch key rout
 | Preview | `LoadPreview`, `CancelPreview` | `preview.load`, `preview.cancel` |
 | Metadata | `LoadMetadata`, `LoadExtendedMetadata` | `metadata.load`, `metadata.extended` |
 | Watch | `Watch`, `Unwatch`, `UnwatchSession` | `watch`, `watch.remove`, `watch.session_remove` |
+| View | `CloseView` | `view.close` |
 | Write | `Copy`, `Move`, `Delete`, `Rename`, `CreateFolder`, `CreateFile`, `CancelOperation` | `ops.*` |
 | Queue | `InspectOperationQueue`, `ResolveOperationQueue` | `ops.inspect`, `ops.resolve` |
 
@@ -55,9 +56,13 @@ Allocate ids with `RequestId::new()`, `OperationId::new()`, `FilerCore::next_req
 
 Give each view its own `ViewId` so one Session can load several results at once. Pass it with `command.in_view(ViewId(1))` and reuse it for commands that update that view. Unscoped reads use `ViewId::DEFAULT` (0). Navigation history and pipeline settings belong to the view. `CurrentNavigateState.state.view` identifies the view a snapshot describes.
 
-Within a view, navigation, manual refresh, and initial scans replace the pending listing. Searches, previews, and `git.status` each replace pending requests of their own kind. Metadata requests and requests with a valid directory cursor run independently. Use a fresh `RequestId` for each request and compare it with the expected result for that view, because a result may already be queued when Core processes its replacement.
+Within a view, navigation, manual refresh, and initial scans replace the pending listing. Searches, previews, and `git.status` each replace pending requests of their own kind. Requests with a valid directory cursor run independently. Unscoped metadata requests also run independently. For an inspector that follows the cursor, scope `LoadMetadata` or `LoadExtendedMetadata` with `in_view` so each load replaces the prior load of the same kind in that view.
+
+Use a fresh `RequestId` for every command that takes one. Compare results with the request expected for that view, because a result may already be queued when Core processes its replacement. If a directory page carries `refresh_of`, compare that field with the foreground navigation request the view is displaying. Use the page's `view` to route it, and keep the foreground request ID for matching subsequent watch refreshes.
 
 `CancelSearch`, `CancelScan`, and `CancelPreview` stop work in their command family across the Session. Wrap the cancel command with `in_view` to stop work for a specific view. The preview family includes basic and extended metadata. `DestroySession` stops reads across the Session and waits for accepted operations to settle. Use `CancelOperation` with the matching Session and operation ID to cancel a mutation.
+
+Send `CloseView` when a view goes away. A matching `ViewClosed` confirms that Core released its navigation state and signalled cancellation of its pending reads. You can reuse the same `ViewId` for a fresh view. Release any `Watch` subscription the view owns with `Unwatch`.
 
 ## Locations
 
@@ -124,7 +129,7 @@ Writes invalidate what they can change:
 - Move invalidates the source and destination parents.
 - Directory move, delete, and rename also invalidate the old subtree.
 
-In `FilerCore::with_defaults()`, a change under a watched root emits `FsChanged` and schedules a refresh for each navigation view displaying the root. The refresh waits for the view's foreground listing to finish before invalidating the cache and loading a replacement page under a Core-generated request ID.
+In `FilerCore::with_defaults()`, a change under a watched root emits `FsChanged` and schedules a refresh for each navigation view displaying the root. The refresh waits for the view's foreground listing to finish before invalidating the cache and loading a replacement page. Core assigns the refresh its own request ID and sets `refresh_of` to the foreground navigation request.
 
 ## Progress
 

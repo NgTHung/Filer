@@ -207,6 +207,13 @@ pub enum Command {
     /// `Event::SessionDestroyed`. Resolve a paused queue to let closure finish.
     DestroySession(SessionId),
 
+    /// Release the view's navigation state and cancel its pending reads.
+    CloseView {
+        session: SessionId,
+        view: ViewId,
+        request: RequestId,
+    },
+
     /// Extension point for custom commands from modules/plugins.
     ///
     /// The router dispatches these to handlers registered by key.
@@ -297,6 +304,7 @@ impl Command {
             | Command::Unwatch { session, .. }
             | Command::UnwatchSession(session)
             | Command::DestroySession(session)
+            | Command::CloseView { session, .. }
             | Command::Extension { session, .. } => Some(*session),
         }
     }
@@ -324,6 +332,7 @@ impl Command {
             | Command::LoadExtendedMetadata { request, .. }
             | Command::Scan { request, .. }
             | Command::Watch { request, .. }
+            | Command::CloseView { request, .. }
             | Command::Handshake { request } => Some(*request),
 
             Command::CancelSearch { .. }
@@ -393,6 +402,7 @@ impl Command {
             Command::UnwatchSession(..) => "watch.session_remove",
             Command::Handshake { .. } => "session.handshake",
             Command::DestroySession(..) => "session.destroy",
+            Command::CloseView { .. } => "view.close",
             Command::Extension { key, .. } => key.as_str(),
         }
     }

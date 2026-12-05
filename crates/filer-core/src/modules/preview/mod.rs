@@ -111,6 +111,8 @@ impl Module for PreviewModule {
             }
         });
 
+        handlers.on_view_read_cleanup("previewer", preview_tx.clone(), PreviewCommand::CloseView);
+
         handlers.on_cleanup("previewer", preview_tx.clone(), PreviewCommand::Close);
 
         let previewer = Previewer::new(

@@ -229,6 +229,15 @@ fn built_in_commands() -> Vec<(WireCommand, &'static str, &'static str)> {
             "destroy_session",
             "session.destroy",
         ),
+        (
+            WireCommand::CloseView {
+                session,
+                view: crate::ViewId(3),
+                request,
+            },
+            "close_view",
+            "view.close",
+        ),
     ]
 }
 

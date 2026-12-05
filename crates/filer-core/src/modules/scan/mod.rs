@@ -113,6 +113,8 @@ impl Module for ScanModule {
             }
         });
 
+        handlers.on_view_read_cleanup("scanner", self.scan_tx.clone(), ScanCommand::CloseView);
+
         handlers.on_cleanup("scanner", self.scan_tx.clone(), ScanCommand::Close);
 
         let scanner = match self.cache.take() {

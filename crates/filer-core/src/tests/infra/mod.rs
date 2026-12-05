@@ -5,5 +5,6 @@ mod metadata_test;
 mod mime_test;
 mod native_work_test;
 mod preview_test;
+mod read_slots_test;
 mod table_test;
 mod utils_test;
