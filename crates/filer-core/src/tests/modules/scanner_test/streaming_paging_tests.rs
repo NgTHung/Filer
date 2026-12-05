@@ -80,6 +80,7 @@ fn request_page(
 ) {
     cmd_tx
         .send(ScanCommand::ScanLocation {
+            view: Default::default(),
             location: location_ref(PathBuf::from(path)),
             session,
             pipeline,
@@ -371,6 +372,7 @@ async fn test_local_provider_pages_a_large_directory_without_walking_it() {
     let session = SessionId::new();
     cmd_tx
         .send(ScanCommand::ScanLocation {
+            view: Default::default(),
             location: location_ref(path.clone()),
             session,
             pipeline: streaming_pipeline(),

@@ -44,13 +44,13 @@ impl Module for PreviewModule {
                 send_or_warn(
                     &tx,
                     PreviewCommand::Generate {
+                        view: ctx.view.unwrap_or_default(),
                         location,
                         options,
                         event_mode: PreviewEventMode::Location,
                         session,
                         request,
-                    }
-                    .in_view(ctx.view),
+                    },
                     "preview.load",
                 );
             }
@@ -61,7 +61,7 @@ impl Module for PreviewModule {
             if let Command::CancelPreview { session } = cmd {
                 send_or_warn(
                     &tx,
-                    PreviewCommand::Cancel(session).in_view(ctx.view),
+                    PreviewCommand::Cancel(session, ctx.view),
                     "preview.cancel",
                 );
             }
@@ -78,12 +78,12 @@ impl Module for PreviewModule {
                 send_or_warn(
                     &tx,
                     PreviewCommand::LoadMetadata {
+                        view: ctx.view,
                         location,
                         event_mode: PreviewEventMode::Location,
                         session,
                         request,
-                    }
-                    .in_view(ctx.view),
+                    },
                     "metadata.load",
                 );
             }
@@ -100,12 +100,12 @@ impl Module for PreviewModule {
                 send_or_warn(
                     &tx,
                     PreviewCommand::LoadExtendedMetadata {
+                        view: ctx.view,
                         location,
                         event_mode: PreviewEventMode::Location,
                         session,
                         request,
-                    }
-                    .in_view(ctx.view),
+                    },
                     "metadata.extended",
                 );
             }

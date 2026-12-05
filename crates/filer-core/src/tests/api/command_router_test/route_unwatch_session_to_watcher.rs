@@ -47,6 +47,7 @@
                 event_mode,
                 session: s,
                 request: r,
+                ..
             } => {
                 assert_eq!(location, location_ref, "LocationRef must be forwarded");
                 assert_eq!(event_mode, PreviewEventMode::Location);
@@ -71,7 +72,7 @@
             .expect("PreviewCommand channel closed");
 
         match preview_cmd {
-            PreviewCommand::Cancel(s) => {
+            PreviewCommand::Cancel(s, _) => {
                 assert_eq!(s, session, "Cancel preview session must match the command");
             }
             other => panic!("Expected PreviewCommand::Cancel, got {:?}", other),
@@ -105,6 +106,7 @@
                 event_mode,
                 session: s,
                 request: r,
+                ..
             } => {
                 assert_eq!(location, location_ref, "LocationRef must be forwarded");
                 assert_eq!(event_mode, PreviewEventMode::Location);
@@ -142,6 +144,7 @@
                 event_mode,
                 session: s,
                 request: r,
+                ..
             } => {
                 assert_eq!(location, location_ref, "LocationRef must be forwarded");
                 assert_eq!(event_mode, PreviewEventMode::Location);

@@ -205,6 +205,7 @@
         let request = RequestId::new();
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: location_ref(PathBuf::from("/tmp/progress")),
                 session,
                 pipeline: default_pipeline(),
@@ -259,6 +260,7 @@
         let request = RequestId::new();
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: location_ref(PathBuf::from("/tmp/progress-cancel")),
                 session,
                 pipeline: default_pipeline(),
@@ -266,7 +268,7 @@
                 request,
             })
             .unwrap();
-        cmd_tx.send(ScanCommand::Cancel(session)).unwrap();
+        cmd_tx.send(ScanCommand::Cancel(session, None)).unwrap();
 
         let events = collect_for_duration(&evt_rx, Duration::from_millis(200)).await;
         assert!(events.iter().any(|event| {
@@ -316,6 +318,7 @@
         let request = RequestId::new();
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: LocationRef::local("/tmp/location-page-cancel"),
                 session,
                 pipeline: default_pipeline(),
@@ -323,7 +326,7 @@
                 request,
             })
             .unwrap();
-        cmd_tx.send(ScanCommand::Cancel(session)).unwrap();
+        cmd_tx.send(ScanCommand::Cancel(session, None)).unwrap();
 
         let events = collect_for_duration(&evt_rx, Duration::from_millis(200)).await;
         assert!(events.iter().any(|event| {
@@ -379,6 +382,7 @@
         let descriptor = crate::LocationDescriptor::local(&archive).archive_member("");
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: LocationRef::descriptor_only(descriptor.clone()),
                 session,
                 pipeline: default_pipeline(),
@@ -432,6 +436,7 @@
         let descriptor = crate::LocationDescriptor::local(&archive).archive_member("");
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: LocationRef::descriptor_only(descriptor),
                 session,
                 pipeline: PipelineConfig::default()
@@ -487,6 +492,7 @@
             let session = SessionId::new();
             cmd_tx
                 .send(ScanCommand::ScanLocation {
+                    view: Default::default(),
                     location: location_ref(PathBuf::new()),
                     session,
                     pipeline: default_pipeline(),
@@ -520,6 +526,7 @@
         let request = RequestId::new();
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: location_ref(PathBuf::from("/tmp/progress-fail")),
                 session,
                 pipeline: default_pipeline(),
@@ -572,6 +579,7 @@
         let session = SessionId::new();
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: location_ref(PathBuf::from("/tmp/page")),
                 session,
                 pipeline: default_pipeline(),
@@ -604,6 +612,7 @@
         let session = SessionId::new();
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: location_ref(PathBuf::from("/tmp/page-cursor")),
                 session,
                 pipeline: default_pipeline(),
@@ -616,6 +625,7 @@
 
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: location_ref(PathBuf::from("/tmp/page-cursor")),
                 session,
                 pipeline: default_pipeline(),

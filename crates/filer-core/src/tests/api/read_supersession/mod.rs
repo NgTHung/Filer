@@ -139,7 +139,9 @@ async fn a_watched_change_refreshes_after_the_pending_navigation_page() {
         .await;
     }
     // The second change fences the first invalidation on the navigator channel.
-    nav_tx.send(NavCommand::GetState(session)).unwrap();
+    nav_tx
+        .send(NavCommand::GetState(session, Default::default()))
+        .unwrap();
     next_event(&events, is_state).await;
     let fence = core.next_request_id();
     core.send(Command::Scan {

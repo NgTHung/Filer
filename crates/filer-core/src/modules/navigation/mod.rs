@@ -80,11 +80,11 @@ impl Module for NavigationModule {
                 send_or_warn(
                     &tx,
                     NavCommand::NavigateToLocation {
+                        view: ctx.view.unwrap_or_default(),
                         session,
                         location,
                         request,
-                    }
-                    .in_view(ctx.view),
+                    },
                     "navigate",
                 );
             }
@@ -95,7 +95,7 @@ impl Module for NavigationModule {
             if let Command::NavigateUp { session, request } = cmd {
                 send_or_warn(
                     &tx,
-                    NavCommand::Up(session, request).in_view(ctx.view),
+                    NavCommand::Up(session, request, ctx.view.unwrap_or_default()),
                     "navigate.up",
                 );
             }
@@ -106,7 +106,7 @@ impl Module for NavigationModule {
             if let Command::NavigateBack { session, request } = cmd {
                 send_or_warn(
                     &tx,
-                    NavCommand::Back(session, request).in_view(ctx.view),
+                    NavCommand::Back(session, request, ctx.view.unwrap_or_default()),
                     "navigate.back",
                 );
             }
@@ -117,7 +117,7 @@ impl Module for NavigationModule {
             if let Command::NavigateForward { session, request } = cmd {
                 send_or_warn(
                     &tx,
-                    NavCommand::Forward(session, request).in_view(ctx.view),
+                    NavCommand::Forward(session, request, ctx.view.unwrap_or_default()),
                     "navigate.forward",
                 );
             }
@@ -128,7 +128,7 @@ impl Module for NavigationModule {
             if let Command::Refresh { session, request } = cmd {
                 send_or_warn(
                     &tx,
-                    NavCommand::Refresh(session, request).in_view(ctx.view),
+                    NavCommand::Refresh(session, request, ctx.view.unwrap_or_default()),
                     "navigate.refresh",
                 );
             }
@@ -139,7 +139,11 @@ impl Module for NavigationModule {
             if let Command::SetPipeline { session, config } = cmd {
                 send_or_warn(
                     &tx,
-                    NavCommand::SetPipeline { session, config }.in_view(ctx.view),
+                    NavCommand::SetPipeline {
+                        view: ctx.view.unwrap_or_default(),
+                        session,
+                        config,
+                    },
                     "navigate.pipeline",
                 );
             }

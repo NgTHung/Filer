@@ -94,13 +94,13 @@ impl Module for ScanModule {
                 send_or_warn(
                     &tx,
                     ScanCommand::ScanLocation {
+                        view: ctx.view.unwrap_or_default(),
                         location,
                         session,
                         pipeline,
                         load,
                         request,
-                    }
-                    .in_view(ctx.view),
+                    },
                     "scan",
                 );
             }
@@ -109,11 +109,7 @@ impl Module for ScanModule {
         let tx = self.scan_tx.clone();
         handlers.on_builtin("scan.cancel", move |cmd, ctx| {
             if let Command::CancelScan { session } = cmd {
-                send_or_warn(
-                    &tx,
-                    ScanCommand::Cancel(session).in_view(ctx.view),
-                    "scan.cancel",
-                );
+                send_or_warn(&tx, ScanCommand::Cancel(session, ctx.view), "scan.cancel");
             }
         });
 

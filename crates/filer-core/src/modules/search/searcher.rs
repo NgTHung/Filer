@@ -37,18 +37,14 @@ pub enum SearchCommand {
     #[doc(hidden)]
     Close(SessionId, crate::api::module::CloseAck),
     Search {
+        view: ViewId,
         query: SearchQuery,
         root: LocationRef,
         event_mode: SearchEventMode,
         session: SessionId,
         request: RequestId,
     },
-    #[doc(hidden)]
-    Scoped {
-        view: ViewId,
-        command: Box<SearchCommand>,
-    },
-    Cancel(SessionId),
+    Cancel(SessionId, Option<ViewId>),
     Shutdown,
 }
 
@@ -93,19 +89,7 @@ impl Searcher {
     pub fn set_search_timeout(&mut self, timeout: Option<Duration>) {
         self.search_timeout = timeout;
     }
-    pub fn dispatch_search(
-        &self,
-        query: SearchQuery,
-        _root: LocationRef,
-        path: PathBuf,
-        _event_mode: SearchEventMode,
-        session: SessionId,
-        request: RequestId,
-    ) {
-        self.dispatch_in_view(query, path, session, ViewId::DEFAULT, request);
-    }
-
-    fn dispatch_in_view(
+    fn dispatch_search(
         &self,
         query: SearchQuery,
         path: PathBuf,
@@ -222,37 +206,17 @@ impl Searcher {
     }
 }
 
-impl SearchCommand {
-    pub(crate) fn in_view(self, view: Option<ViewId>) -> Self {
-        match view {
-            Some(view) => Self::Scoped {
-                view,
-                command: Box::new(self),
-            },
-            None => self,
-        }
-    }
-}
-
 impl Actor for Searcher {
     async fn run(self) {
-        while let Ok(mut command) = self.commands.recv_async().await {
-            let mut view = None;
-            while let SearchCommand::Scoped {
-                view: scoped,
-                command: inner,
-            } = command
-            {
-                view.get_or_insert(scoped);
-                command = *inner;
-            }
+        while let Ok(command) = self.commands.recv_async().await {
             match command {
                 SearchCommand::Close(session, done) => {
                     self.reads.cancel(session, None);
                     send_or_warn(&done, Ok(()), "search Session cleanup");
                 }
-                SearchCommand::Cancel(session) => self.reads.cancel(session, view),
+                SearchCommand::Cancel(session, view) => self.reads.cancel(session, view),
                 SearchCommand::Search {
+                    view,
                     query,
                     root,
                     session,
@@ -273,13 +237,9 @@ impl Actor for Searcher {
                     };
                     let route = location.route();
                     match route {
-                        LocationRoute::DirectPath { path } => self.dispatch_in_view(
-                            query,
-                            path,
-                            session,
-                            view.unwrap_or_default(),
-                            request,
-                        ),
+                        LocationRoute::DirectPath { path } => {
+                            self.dispatch_search(query, path, session, view, request)
+                        }
                         route => {
                             if let Err(error) = route.require_direct_path() {
                                 send_or_warn_async(
@@ -293,7 +253,6 @@ impl Actor for Searcher {
                     }
                 }
                 SearchCommand::Shutdown => break,
-                SearchCommand::Scoped { .. } => unreachable!(),
             }
         }
         self.reads.cancel_all();

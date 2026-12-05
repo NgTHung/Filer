@@ -26,6 +26,7 @@ pub enum PreviewCommand {
     Close(SessionId, crate::api::module::CloseAck),
     /// Generate preview for a file
     Generate {
+        view: ViewId,
         location: LocationRef,
         options: Option<PreviewOptions>,
         event_mode: PreviewEventMode,
@@ -34,6 +35,7 @@ pub enum PreviewCommand {
     },
     /// Load basic metadata (NodeMeta) for a file
     LoadMetadata {
+        view: Option<ViewId>,
         location: LocationRef,
         event_mode: PreviewEventMode,
         session: SessionId,
@@ -41,18 +43,14 @@ pub enum PreviewCommand {
     },
     /// Load extended metadata (EXIF, ID3, page count…) for a file
     LoadExtendedMetadata {
+        view: Option<ViewId>,
         location: LocationRef,
         event_mode: PreviewEventMode,
         session: SessionId,
         request: RequestId,
     },
-    #[doc(hidden)]
-    Scoped {
-        view: ViewId,
-        command: Box<PreviewCommand>,
-    },
     /// Cancel all ongoing work for a session
-    Cancel(SessionId),
+    Cancel(SessionId, Option<ViewId>),
     /// Drop all cached previews
     ClearCache,
 }
@@ -403,43 +401,23 @@ impl Previewer {
     }
 }
 
-impl PreviewCommand {
-    pub(crate) fn in_view(self, view: Option<ViewId>) -> Self {
-        match view {
-            Some(view) => Self::Scoped {
-                view,
-                command: Box::new(self),
-            },
-            None => self,
-        }
-    }
-}
-
 impl Actor for Previewer {
     async fn run(self) {
-        while let Ok(mut command) = self.commands.recv_async().await {
-            let mut view = None;
-            while let PreviewCommand::Scoped {
-                view: scoped,
-                command: inner,
-            } = command
-            {
-                view.get_or_insert(scoped);
-                command = *inner;
-            }
-            let read_view = view.unwrap_or_default();
+        while let Ok(command) = self.commands.recv_async().await {
             match command {
                 PreviewCommand::Generate {
+                    view,
                     location,
                     options,
                     session,
                     request,
                     ..
                 } => {
-                    self.dispatch_preview(location, options, read_view, session, request)
+                    self.dispatch_preview(location, options, view, session, request)
                         .await;
                 }
                 PreviewCommand::LoadMetadata {
+                    view,
                     location,
                     session,
                     request,
@@ -449,6 +427,7 @@ impl Actor for Previewer {
                         .await;
                 }
                 PreviewCommand::LoadExtendedMetadata {
+                    view,
                     location,
                     session,
                     request,
@@ -461,13 +440,12 @@ impl Actor for Previewer {
                     self.reads.cancel(session, None);
                     send_or_warn(&done, Ok(()), "preview Session cleanup");
                 }
-                PreviewCommand::Cancel(session) => self.reads.cancel(session, view),
+                PreviewCommand::Cancel(session, view) => self.reads.cancel(session, view),
                 PreviewCommand::ClearCache => {
                     if let Ok(mut c) = self.cache.lock() {
                         c.clear();
                     }
                 }
-                PreviewCommand::Scoped { .. } => unreachable!(),
             }
         }
         self.reads.cancel_all();

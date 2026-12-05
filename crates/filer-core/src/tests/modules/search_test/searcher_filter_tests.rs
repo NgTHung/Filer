@@ -22,6 +22,7 @@ mod searcher_filter_tests {
         let query = SearchQuery::parse("ext:rs").unwrap();
         cmd_tx
             .send(SearchCommand::Search {
+                view: Default::default(),
                 query,
                 root: LocationRef::local("/root"),
                 event_mode: SearchEventMode::Location,
@@ -54,6 +55,7 @@ mod searcher_filter_tests {
         let query = SearchQuery::parse("size:>1000").unwrap();
         cmd_tx
             .send(SearchCommand::Search {
+                view: Default::default(),
                 query,
                 root: LocationRef::local("/root"),
                 event_mode: SearchEventMode::Location,
@@ -86,6 +88,7 @@ mod searcher_filter_tests {
         let query = SearchQuery::parse("size:<500").unwrap();
         cmd_tx
             .send(SearchCommand::Search {
+                view: Default::default(),
                 query,
                 root: LocationRef::local("/root"),
                 event_mode: SearchEventMode::Location,
@@ -117,6 +120,7 @@ mod searcher_filter_tests {
         let query = SearchQuery::parse("type:file").unwrap();
         cmd_tx
             .send(SearchCommand::Search {
+                view: Default::default(),
                 query,
                 root: LocationRef::local("/root"),
                 event_mode: SearchEventMode::Location,
@@ -148,6 +152,7 @@ mod searcher_filter_tests {
         let query = SearchQuery::parse("type:dir").unwrap();
         cmd_tx
             .send(SearchCommand::Search {
+                view: Default::default(),
                 query,
                 root: LocationRef::local("/root"),
                 event_mode: SearchEventMode::Location,
@@ -180,6 +185,7 @@ mod searcher_filter_tests {
         let query = SearchQuery::parse("hidden:yes").unwrap();
         cmd_tx
             .send(SearchCommand::Search {
+                view: Default::default(),
                 query,
                 root: LocationRef::local("/root"),
                 event_mode: SearchEventMode::Location,
@@ -216,6 +222,7 @@ mod searcher_filter_tests {
         let query = SearchQuery::parse("name:config").unwrap();
         cmd_tx
             .send(SearchCommand::Search {
+                view: Default::default(),
                 query,
                 root: LocationRef::local("/root"),
                 event_mode: SearchEventMode::Location,
@@ -249,6 +256,7 @@ mod searcher_filter_tests {
         let query = SearchQuery::parse(r"match:^test_.*\.rs$").unwrap();
         cmd_tx
             .send(SearchCommand::Search {
+                view: Default::default(),
                 query,
                 root: LocationRef::local("/root"),
                 event_mode: SearchEventMode::Location,
@@ -291,6 +299,7 @@ mod searcher_filter_tests {
         let query = SearchQuery::parse("after:1700000000").unwrap();
         cmd_tx
             .send(SearchCommand::Search {
+                view: Default::default(),
                 query,
                 root: LocationRef::local("/root"),
                 event_mode: SearchEventMode::Location,
@@ -322,6 +331,7 @@ mod searcher_filter_tests {
         let query = SearchQuery::parse("before:1700000000").unwrap();
         cmd_tx
             .send(SearchCommand::Search {
+                view: Default::default(),
                 query,
                 root: LocationRef::local("/root"),
                 event_mode: SearchEventMode::Location,
@@ -356,6 +366,7 @@ mod searcher_filter_tests {
         let query = SearchQuery::parse("ext:rs size:>100").unwrap();
         cmd_tx
             .send(SearchCommand::Search {
+                view: Default::default(),
                 query,
                 root: LocationRef::local("/root"),
                 event_mode: SearchEventMode::Location,

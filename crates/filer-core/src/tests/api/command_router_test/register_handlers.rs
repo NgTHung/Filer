@@ -25,6 +25,7 @@
                 } = cmd
                 {
                     let _ = tx.send(NavCommand::NavigateToLocation {
+                        view: Default::default(),
                         session,
                         location,
                         request,
@@ -36,7 +37,7 @@
             let tx = nav_tx.clone();
             handlers.on("navigate.up", move |cmd, _ctx| {
                 if let Command::NavigateUp { session, request } = cmd {
-                    let _ = tx.send(NavCommand::Up(session, request));
+                    let _ = tx.send(NavCommand::Up(session, request, Default::default()));
                 }
             });
         }
@@ -44,7 +45,7 @@
             let tx = nav_tx.clone();
             handlers.on("navigate.back", move |cmd, _ctx| {
                 if let Command::NavigateBack { session, request } = cmd {
-                    let _ = tx.send(NavCommand::Back(session, request));
+                    let _ = tx.send(NavCommand::Back(session, request, Default::default()));
                 }
             });
         }
@@ -52,7 +53,7 @@
             let tx = nav_tx.clone();
             handlers.on("navigate.forward", move |cmd, _ctx| {
                 if let Command::NavigateForward { session, request } = cmd {
-                    let _ = tx.send(NavCommand::Forward(session, request));
+                    let _ = tx.send(NavCommand::Forward(session, request, Default::default()));
                 }
             });
         }
@@ -60,7 +61,7 @@
             let tx = nav_tx.clone();
             handlers.on("navigate.refresh", move |cmd, _ctx| {
                 if let Command::Refresh { session, request } = cmd {
-                    let _ = tx.send(NavCommand::Refresh(session, request));
+                    let _ = tx.send(NavCommand::Refresh(session, request, Default::default()));
                 }
             });
         }
@@ -68,7 +69,7 @@
             let tx = nav_tx.clone();
             handlers.on("navigate.pipeline", move |cmd, _ctx| {
                 if let Command::SetPipeline { session, config } = cmd {
-                    let _ = tx.send(NavCommand::SetPipeline { session, config });
+                    let _ = tx.send(NavCommand::SetPipeline { view: Default::default(), session, config });
                 }
             });
         }
@@ -88,6 +89,7 @@
                             send_or_warn(
                                 &tx,
                                 SearchCommand::Search {
+                                    view: Default::default(),
                                     query,
                                     root,
                                     event_mode: SearchEventMode::Location,
@@ -118,7 +120,7 @@
             let tx = search_tx.clone();
             handlers.on("search.cancel", move |cmd, _ctx| {
                 if let Command::CancelSearch { session } = cmd {
-                    let _ = tx.send(SearchCommand::Cancel(session));
+                    let _ = tx.send(SearchCommand::Cancel(session, None));
                 }
             });
         }
@@ -135,6 +137,7 @@
                 } = cmd
                 {
                     let _ = tx.send(ScanCommand::ScanLocation {
+                        view: Default::default(),
                         location,
                         session,
                         pipeline,
@@ -148,7 +151,7 @@
             let tx = scan_tx.clone();
             handlers.on("scan.cancel", move |cmd, _ctx| {
                 if let Command::CancelScan { session } = cmd {
-                    let _ = tx.send(ScanCommand::Cancel(session));
+                    let _ = tx.send(ScanCommand::Cancel(session, None));
                 }
             });
         }
@@ -202,6 +205,7 @@
                 } = cmd
                 {
                     let _ = tx.send(PreviewCommand::Generate {
+                        view: Default::default(),
                         location,
                         options,
                         event_mode: PreviewEventMode::Location,
@@ -215,7 +219,7 @@
             let tx = preview_tx.clone();
             handlers.on("preview.cancel", move |cmd, _ctx| {
                 if let Command::CancelPreview { session } = cmd {
-                    let _ = tx.send(PreviewCommand::Cancel(session));
+                    let _ = tx.send(PreviewCommand::Cancel(session, None));
                 }
             });
         }
@@ -229,6 +233,7 @@
                 } = cmd
                 {
                     let _ = tx.send(PreviewCommand::LoadMetadata {
+                        view: None,
                         location,
                         event_mode: PreviewEventMode::Location,
                         session,
@@ -247,6 +252,7 @@
                 } = cmd
                 {
                     let _ = tx.send(PreviewCommand::LoadExtendedMetadata {
+                        view: None,
                         location,
                         event_mode: PreviewEventMode::Location,
                         session,

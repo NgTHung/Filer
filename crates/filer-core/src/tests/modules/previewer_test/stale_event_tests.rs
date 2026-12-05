@@ -15,6 +15,7 @@ mod stale_event_tests {
 
         cmd_tx
             .send(PreviewCommand::Generate {
+                view: Default::default(),
                 location: LocationRef::local(&path),
                 options: None,
                 event_mode: PreviewEventMode::Location,
@@ -25,6 +26,7 @@ mod stale_event_tests {
         tokio::task::yield_now().await;
         cmd_tx
             .send(PreviewCommand::Generate {
+                view: Default::default(),
                 location: LocationRef::local(path),
                 options: None,
                 event_mode: PreviewEventMode::Location,
@@ -70,6 +72,7 @@ mod stale_event_tests {
 
         cmd_tx
             .send(PreviewCommand::Generate {
+                view: Default::default(),
                 location: location.clone(),
                 options: None,
                 event_mode: PreviewEventMode::Location,
@@ -80,6 +83,7 @@ mod stale_event_tests {
         tokio::task::yield_now().await;
         cmd_tx
             .send(PreviewCommand::Generate {
+                view: Default::default(),
                 location,
                 options: None,
                 event_mode: PreviewEventMode::Location,

@@ -22,6 +22,7 @@ mod searcher_limit_tests {
         let query = SearchQuery::parse("file max:3").unwrap();
         cmd_tx
             .send(SearchCommand::Search {
+                view: Default::default(),
                 query,
                 root: LocationRef::local("/root"),
                 event_mode: SearchEventMode::Location,
@@ -55,6 +56,7 @@ mod searcher_limit_tests {
         let query = SearchQuery::parse("item").unwrap();
         cmd_tx
             .send(SearchCommand::Search {
+                view: Default::default(),
                 query,
                 root: LocationRef::local("/root"),
                 event_mode: SearchEventMode::Location,

@@ -752,6 +752,7 @@ async fn stress_scanner_large_dir() {
     let session = SessionId::new();
     cmd_tx
         .send(ScanCommand::ScanLocation {
+            view: Default::default(),
             location: local_location(root.clone()),
             pipeline: PipelineConfig {
                 sort: None,

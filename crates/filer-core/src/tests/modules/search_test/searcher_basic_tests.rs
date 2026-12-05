@@ -21,6 +21,7 @@ mod searcher_basic_tests {
         let query = SearchQuery::parse("readme").unwrap();
         cmd_tx
             .send(SearchCommand::Search {
+                view: Default::default(),
                 query,
                 root: LocationRef::local("/root"),
                 event_mode: SearchEventMode::Location,
@@ -58,6 +59,7 @@ mod searcher_basic_tests {
         let query = SearchQuery::parse("nonexistent").unwrap();
         cmd_tx
             .send(SearchCommand::Search {
+                view: Default::default(),
                 query,
                 root: LocationRef::local("/root"),
                 event_mode: SearchEventMode::Location,
@@ -87,6 +89,7 @@ mod searcher_basic_tests {
         let session = SessionId::new();
         cmd_tx
             .send(SearchCommand::Search {
+                view: Default::default(),
                 query: SearchQuery::parse("found").unwrap(),
                 root: LocationRef::local("/root"),
                 event_mode: SearchEventMode::Location,
@@ -115,6 +118,7 @@ mod searcher_basic_tests {
         let query = SearchQuery::parse("README").unwrap();
         cmd_tx
             .send(SearchCommand::Search {
+                view: Default::default(),
                 query,
                 root: LocationRef::local("/root"),
                 event_mode: SearchEventMode::Location,
@@ -149,6 +153,7 @@ mod searcher_basic_tests {
         let query = SearchQuery::parse("README case:yes").unwrap();
         cmd_tx
             .send(SearchCommand::Search {
+                view: Default::default(),
                 query,
                 root: LocationRef::local("/root"),
                 event_mode: SearchEventMode::Location,

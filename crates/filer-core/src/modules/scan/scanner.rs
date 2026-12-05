@@ -26,6 +26,7 @@ pub enum ScanCommand {
     #[doc(hidden)]
     Close(SessionId, crate::api::module::CloseAck),
     ScanLocation {
+        view: ViewId,
         location: LocationRef,
         session: SessionId,
         pipeline: PipelineConfig,
@@ -33,16 +34,12 @@ pub enum ScanCommand {
         request: RequestId,
     },
     RefreshLocation {
+        view: ViewId,
         location: LocationRef,
         session: SessionId,
         pipeline: PipelineConfig,
         load: DirectoryLoadOptions,
         request: RequestId,
-    },
-    #[doc(hidden)]
-    Scoped {
-        view: ViewId,
-        command: Box<ScanCommand>,
     },
     #[doc(hidden)]
     WatchRefresh {
@@ -51,7 +48,7 @@ pub enum ScanCommand {
         view: ViewId,
         pipeline: PipelineConfig,
     },
-    Cancel(SessionId),
+    Cancel(SessionId, Option<ViewId>),
     Shutdown,
 }
 
@@ -110,16 +107,15 @@ impl Scanner {
         self
     }
 
-    async fn dispatch(
-        &self,
-        location_ref: LocationRef,
-        session: SessionId,
-        view: ViewId,
-        pipeline: PipelineConfig,
-        load: DirectoryLoadOptions,
-        request: RequestId,
-        mode: ScanMode,
-    ) {
+    async fn dispatch(&self, scan: ScanRequest, mode: ScanMode) {
+        let ScanRequest {
+            location: location_ref,
+            session,
+            view,
+            pipeline,
+            load,
+            request,
+        } = scan;
         if !self.work.accepts_new_work(session) {
             return;
         }
@@ -234,6 +230,15 @@ impl Scanner {
     }
 }
 
+struct ScanRequest {
+    location: LocationRef,
+    session: SessionId,
+    view: ViewId,
+    pipeline: PipelineConfig,
+    load: DirectoryLoadOptions,
+    request: RequestId,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ScanMode {
     Scan,
@@ -241,33 +246,12 @@ enum ScanMode {
     WatchRefresh,
 }
 
-impl ScanCommand {
-    pub(crate) fn in_view(self, view: Option<ViewId>) -> Self {
-        match view {
-            Some(view) => Self::Scoped {
-                view,
-                command: Box::new(self),
-            },
-            None => self,
-        }
-    }
-}
-
 impl Actor for Scanner {
     async fn run(self) {
-        while let Ok(mut command) = self.commands.recv_async().await {
-            let mut view = None;
-            while let ScanCommand::Scoped {
-                view: scoped,
-                command: inner,
-            } = command
-            {
-                view.get_or_insert(scoped);
-                command = *inner;
-            }
-            let read_view = view.unwrap_or_default();
+        while let Ok(command) = self.commands.recv_async().await {
             match command {
                 ScanCommand::ScanLocation {
+                    view,
                     location,
                     session,
                     pipeline,
@@ -275,17 +259,20 @@ impl Actor for Scanner {
                     request,
                 } => {
                     self.dispatch(
-                        location,
-                        session,
-                        read_view,
-                        pipeline,
-                        load,
-                        request,
+                        ScanRequest {
+                            location,
+                            session,
+                            view,
+                            pipeline,
+                            load,
+                            request,
+                        },
                         ScanMode::Scan,
                     )
                     .await;
                 }
                 ScanCommand::RefreshLocation {
+                    view,
                     location,
                     session,
                     pipeline,
@@ -293,12 +280,14 @@ impl Actor for Scanner {
                     request,
                 } => {
                     self.dispatch(
-                        location,
-                        session,
-                        read_view,
-                        pipeline,
-                        load,
-                        request,
+                        ScanRequest {
+                            location,
+                            session,
+                            view,
+                            pipeline,
+                            load,
+                            request,
+                        },
                         ScanMode::Refresh,
                     )
                     .await;
@@ -310,12 +299,14 @@ impl Actor for Scanner {
                     pipeline,
                 } => {
                     self.dispatch(
-                        location,
-                        session,
-                        view,
-                        pipeline,
-                        DirectoryLoadOptions::default(),
-                        RequestId::new(),
+                        ScanRequest {
+                            location,
+                            session,
+                            view,
+                            pipeline,
+                            load: DirectoryLoadOptions::default(),
+                            request: RequestId::new(),
+                        },
                         ScanMode::WatchRefresh,
                     )
                     .await;
@@ -324,9 +315,8 @@ impl Actor for Scanner {
                     self.cancel_scan(session, None);
                     send_or_warn(&done, Ok(()), "scanner Session cleanup");
                 }
-                ScanCommand::Cancel(session) => self.cancel_scan(session, view),
+                ScanCommand::Cancel(session, view) => self.cancel_scan(session, view),
                 ScanCommand::Shutdown => break,
-                ScanCommand::Scoped { .. } => unreachable!(),
             }
         }
         self.reads.cancel_all();

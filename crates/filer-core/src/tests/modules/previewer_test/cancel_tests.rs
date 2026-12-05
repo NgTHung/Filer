@@ -57,6 +57,7 @@ mod cancel_tests {
 
         cmd_tx
             .send(PreviewCommand::Generate {
+                view: Default::default(),
                 location: LocationRef::local(path),
                 options: None,
                 event_mode: PreviewEventMode::Location,
@@ -65,7 +66,7 @@ mod cancel_tests {
             })
             .unwrap();
         tokio::task::yield_now().await;
-        cmd_tx.send(PreviewCommand::Cancel(session)).unwrap();
+        cmd_tx.send(PreviewCommand::Cancel(session, None)).unwrap();
 
         // Collect all events for 300ms — should see nothing for our session
         let mut events = Vec::new();
@@ -100,6 +101,7 @@ mod cancel_tests {
 
         cmd_tx
             .send(PreviewCommand::Generate {
+                view: Default::default(),
                 location: LocationRef::local("/tmp/slow-location.txt"),
                 options: None,
                 event_mode: PreviewEventMode::Location,
@@ -108,7 +110,7 @@ mod cancel_tests {
             })
             .unwrap();
         tokio::task::yield_now().await;
-        cmd_tx.send(PreviewCommand::Cancel(session)).unwrap();
+        cmd_tx.send(PreviewCommand::Cancel(session, None)).unwrap();
 
         let mut events = Vec::new();
         let deadline = tokio::time::Instant::now() + Duration::from_millis(300);
@@ -150,6 +152,7 @@ mod cancel_tests {
 
         cmd_tx
             .send(PreviewCommand::Generate {
+                view: Default::default(),
                 location: LocationRef::local(&path),
                 options: None,
                 event_mode: PreviewEventMode::Location,
@@ -160,6 +163,7 @@ mod cancel_tests {
         tokio::task::yield_now().await;
         cmd_tx
             .send(PreviewCommand::Generate {
+                view: Default::default(),
                 location: LocationRef::local(path),
                 options: None,
                 event_mode: PreviewEventMode::Location,
@@ -168,7 +172,7 @@ mod cancel_tests {
             })
             .unwrap();
         tokio::time::sleep(Duration::from_millis(40)).await;
-        cmd_tx.send(PreviewCommand::Cancel(session)).unwrap();
+        cmd_tx.send(PreviewCommand::Cancel(session, None)).unwrap();
 
         let deadline = tokio::time::Instant::now() + Duration::from_millis(180);
         while let Ok(Ok(event)) = tokio::time::timeout_at(deadline, evt_rx.recv_async()).await {
@@ -208,6 +212,7 @@ mod cancel_tests {
 
         cmd_tx
             .send(PreviewCommand::Generate {
+                view: Default::default(),
                 location: location.clone(),
                 options: None,
                 event_mode: PreviewEventMode::Location,
@@ -218,6 +223,7 @@ mod cancel_tests {
         tokio::task::yield_now().await;
         cmd_tx
             .send(PreviewCommand::Generate {
+                view: Default::default(),
                 location,
                 options: None,
                 event_mode: PreviewEventMode::Location,
@@ -226,7 +232,7 @@ mod cancel_tests {
             })
             .unwrap();
         tokio::time::sleep(Duration::from_millis(40)).await;
-        cmd_tx.send(PreviewCommand::Cancel(session)).unwrap();
+        cmd_tx.send(PreviewCommand::Cancel(session, None)).unwrap();
 
         let deadline = tokio::time::Instant::now() + Duration::from_millis(180);
         while let Ok(Ok(event)) = tokio::time::timeout_at(deadline, evt_rx.recv_async()).await {
@@ -271,6 +277,7 @@ mod cancel_tests {
 
         cmd_tx
             .send(PreviewCommand::Generate {
+                view: Default::default(),
                 location: LocationRef::local(path),
                 options: None,
                 event_mode: PreviewEventMode::Location,
@@ -308,6 +315,7 @@ mod cancel_tests {
 
         cmd_tx
             .send(PreviewCommand::LoadExtendedMetadata {
+                view: None,
                 location: LocationRef::local(path),
                 event_mode: PreviewEventMode::Location,
                 session,
@@ -315,7 +323,7 @@ mod cancel_tests {
             })
             .unwrap();
         tokio::task::yield_now().await;
-        cmd_tx.send(PreviewCommand::Cancel(session)).unwrap();
+        cmd_tx.send(PreviewCommand::Cancel(session, None)).unwrap();
 
         let deadline = tokio::time::Instant::now() + Duration::from_millis(300);
         while let Ok(Ok(event)) = tokio::time::timeout_at(deadline, evt_rx.recv_async()).await {
@@ -351,6 +359,7 @@ mod cancel_tests {
 
         cmd_tx
             .send(PreviewCommand::LoadExtendedMetadata {
+                view: None,
                 location: LocationRef::local("/tmp/context-location-metadata.txt"),
                 event_mode: PreviewEventMode::Location,
                 session,
@@ -358,7 +367,7 @@ mod cancel_tests {
             })
             .unwrap();
         tokio::task::yield_now().await;
-        cmd_tx.send(PreviewCommand::Cancel(session)).unwrap();
+        cmd_tx.send(PreviewCommand::Cancel(session, None)).unwrap();
 
         let deadline = tokio::time::Instant::now() + Duration::from_millis(300);
         while let Ok(Ok(event)) = tokio::time::timeout_at(deadline, evt_rx.recv_async()).await {
@@ -396,6 +405,7 @@ mod cancel_tests {
 
         cmd_tx
             .send(PreviewCommand::LoadMetadata {
+                view: None,
                 location: LocationRef::local(path),
                 event_mode: PreviewEventMode::Location,
                 session,
@@ -403,7 +413,7 @@ mod cancel_tests {
             })
             .unwrap();
         tokio::task::yield_now().await;
-        cmd_tx.send(PreviewCommand::Cancel(session)).unwrap();
+        cmd_tx.send(PreviewCommand::Cancel(session, None)).unwrap();
 
         let deadline = tokio::time::Instant::now() + Duration::from_millis(300);
         while let Ok(Ok(event)) = tokio::time::timeout_at(deadline, evt_rx.recv_async()).await {
@@ -444,6 +454,7 @@ mod cancel_tests {
 
         cmd_tx
             .send(PreviewCommand::LoadMetadata {
+                view: None,
                 location: LocationRef::local("/tmp/basic-location-metadata.txt"),
                 event_mode: PreviewEventMode::Location,
                 session,
@@ -451,7 +462,7 @@ mod cancel_tests {
             })
             .unwrap();
         tokio::task::yield_now().await;
-        cmd_tx.send(PreviewCommand::Cancel(session)).unwrap();
+        cmd_tx.send(PreviewCommand::Cancel(session, None)).unwrap();
 
         let deadline = tokio::time::Instant::now() + Duration::from_millis(300);
         while let Ok(Ok(event)) = tokio::time::timeout_at(deadline, evt_rx.recv_async()).await {

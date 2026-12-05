@@ -49,13 +49,13 @@ impl Module for SearchModule {
                             send_or_warn(
                                 &tx,
                                 SearchCommand::Search {
+                                    view: ctx.view.unwrap_or_default(),
                                     query,
                                     root,
                                     event_mode: SearchEventMode::Location,
                                     session,
                                     request,
-                                }
-                                .in_view(ctx.view),
+                                },
                                 "search",
                             );
                         }
@@ -70,7 +70,7 @@ impl Module for SearchModule {
             if let Command::CancelSearch { session } = cmd {
                 send_or_warn(
                     &tx,
-                    SearchCommand::Cancel(session).in_view(ctx.view),
+                    SearchCommand::Cancel(session, ctx.view),
                     "search.cancel",
                 );
             }

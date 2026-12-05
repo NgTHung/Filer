@@ -14,6 +14,7 @@ mod searcher_error_tests {
         let query = SearchQuery::parse("anything").unwrap();
         cmd_tx
             .send(SearchCommand::Search {
+                view: Default::default(),
                 query,
                 root: LocationRef::id_only(fake_root),
                 event_mode: SearchEventMode::Location,
@@ -74,6 +75,7 @@ mod searcher_error_tests {
         let query = SearchQuery::parse("found").unwrap();
         cmd_tx
             .send(SearchCommand::Search {
+                view: Default::default(),
                 query,
                 root: LocationRef::local("/root"),
                 event_mode: SearchEventMode::Location,
