@@ -1,9 +1,9 @@
 # Archive dependencies for Filer core
 
-Filer reads archive listings in three places. One backend could reduce
-the dependencies each site needs to understand and remove the archive
-build's C and C++ dependencies. The choice has to preserve ZIP browsing
-and let Filer list large compressed tarballs without retaining their contents.
+Filer reads archive listings in three places. One internal listing interface
+can remove repeated parsing decisions from browsing, metadata and preview.
+The listing benchmarks favor using that interface with a ZIP central-directory
+reader and streaming TAR codecs.
 
 ## What Filer uses
 
@@ -22,6 +22,73 @@ and TAR and sends some other archive MIME types to the plain TAR parser.
 That call path needs its own fixture checks during a backend change.
 [ZIP provider][archive-vfs] · [Metadata extractor][archive-metadata] ·
 [Archive preview][archive-preview]
+
+## Listing speed
+
+The comparison times opening the file, reading headers and producing entry
+names, lengths and directory flags. ZIP preview also returns the total count.
+The test checks counts and sorted entry rows before timing each path. It uses
+generated ZIPs with 1,000 and 100,000 Deflate members and two 2,000-file TARs.
+One TAR has 38.2 MiB of repeated data. The other has 25.0 MiB of generated
+log lines and random bytes. The solid 7z contains the contents of the larger
+TAR and 20 directory entries. The RAR fixture has 28 entries.
+
+Release builds ran on one i7-11800H logical CPU on Linux x86-64 with warm
+filesystem caches. Times are medians of 11 runs after a warm-up. The current
+paths reproduce Filer's reader calls, with an unbuffered file for ZIP preview
+and the buffered provider path for full ZIP listing. Hivepack ZIP uses a
+seek-to-position adapter over a buffered reader. These times cover archive
+I/O and parsing. They exclude client rendering and directory projection.
+[ZIP metadata interface][zip-header-api]
+
+| Workload | Current reader | Hivepack 0.14.0 | Faster specialist path |
+| --- | ---: | ---: | ---: |
+| ZIP, first 64 of 1,000 | 2.03 ms | 0.46 ms | 0.25 ms with `zip` 9.9.0 |
+| ZIP, first 64 of 100,000 | 188.01 ms | 70.37 ms | 30.33 ms with `zip` 9.9.0 |
+| ZIP, all 100,000 | 360.89 ms | 81.93 ms | 34.42 ms with `zip` 9.9.0 |
+| Plain TAR | 9.98 ms | 6.13 ms | 4.75 ms with `entries_with_seek` |
+| Mixed TAR.GZ | 67.15 ms | 111.08 ms | |
+| Mixed TAR.BZ2 | 779.75 ms | 893.29 ms | |
+| Mixed TAR.XZ | 355.02 ms | 439.20 ms | |
+| Mixed TAR.ZST | 34.55 ms | 50.40 ms | |
+| Solid 7z | 6.54 ms | 1.53 ms | |
+| RAR | 0.36 ms | 0.05 ms | |
+
+For the full ZIP listing, peak RSS was 70.9 MiB with the current reader,
+60.5 MiB with Hivepack, and 34.5 MiB with `zip` 9.9.0. The ZIP 9 probe reads
+entry metadata from the central directory. It tests listing, with the ZIP
+Zstandard payload codec disabled. Other ZIP fixture conventions, corrupt
+archives, cold storage, and Windows need integration measurements.
+[ZIP metadata interface][zip-header-api]
+
+Hivepack also took longer on the more compressible TAR fixtures. The paired
+times for the current codecs and Hivepack were 9.44 and 27.63 ms for gzip,
+385.41 and 387.01 ms for bzip2, 35.99 and 58.46 ms for XZ, and 20.00 and
+23.59 ms for Zstandard. The candidate `lzma-rust2` 0.25.0 XZ reader took
+163.76 ms on the compressible fixture and 551.85 ms on the mixed fixture.
+Keeping `xz2` preserves the measured XZ advantage.
+
+## Cargo graph
+
+These totals count distinct package versions, including Filer-core, in
+Linux normal and build dependencies. Each simulation starts with Filer's
+lockfile and changes only the archive-related manifest declarations.
+
+| Manifest | Direct archive codecs, default | Resolved default | Resolved with RAR |
+| --- | ---: | ---: | ---: |
+| Current | 7 | 184 | 187 |
+| Hivepack with selected features | 1 | 190 | 190 |
+| `zip` 9.9.0 and shared `zstd` 0.14.5 | 7 | 187 | 190 |
+| Same versions with listing-oriented features | 7 | 184 | 187 |
+
+The reduced-feature simulation keeps the existing ZIP read codecs,
+including Zstandard, and selects the Rust flate2 backend. It excludes
+ZIP timestamp conversion, extra deflate writer support, TAR extended
+attribute extraction, and the 7z writer and utilities. The simulated
+graph shares one `zstd` version between ZIP and standalone streams.
+Production integration should exercise the ZIP fixture writers and
+both feature combinations. [ZIP features][zip-rust-zstd] ·
+[TAR features][tar-features] · [7z features][sevenz-features]
 
 ## Candidate fit
 
@@ -126,14 +193,22 @@ It leaves payload decoding for a future archive-member read path.
 
 ## Migration scope
 
-For a single dependency, evaluate Hivepack behind one internal entry
-listing interface shared by the three callers. Use the existing ZIP
-provider tests with additional fixtures for filename decoding,
-ZIP64, empty directories and Zstandard entries. Compare first listing
-and peak memory on a large ZIP as well as a large tarball. Verify the
-provider adapter on Windows and Linux. For 7z, test solid archives and
-keep compressed sizes distinct from folder sizes. For RAR, compare
-legacy and RAR5 header listings with the existing feature enabled.
+Start with one internal entry visitor over an owned Provider reader.
+Pass the format and an entry callback. The visitor owns reader selection,
+decoding and error mapping, and supplies normalized member names, sizes
+and kinds. Obtain the total from the ZIP central directory where available.
+For sequential TAR, visit headers in order and count them while keeping
+only the rows wanted by preview. Browsing projects immediate children,
+metadata aggregates sizes, and preview caps its output at the caller.
+
+Move the three ZIP call sites to that interface first. The ZIP reader
+should use central-directory metadata without opening each payload.
+The existing Provider tests and fixtures for filename decoding,
+duplicate names, malformed headers, ZIP64, empty directories and
+Zstandard entries can verify the listing behavior across backends.
+Then move the streaming TAR and standalone codecs under the same
+interface. Compare 7z and RAR readers separately with solid, encrypted
+and multivolume fixtures before changing either.
 [Filer ZIP provider tests][archive-vfs-tests]
 
 If removing the UnRAR licensing dependency is also a requirement,
@@ -156,3 +231,6 @@ format and build feasibility on one Linux host.
 [oxiarc-zip]: https://docs.rs/oxiarc-archive/latest/src/oxiarc_archive/zip/stream.rs.html
 [compress-tools]: https://docs.rs/crate/compress-tools/0.16.1/source/README.md
 [tokimo]: https://github.com/tokimo-lab/tokimo-package-universal-archiver#dependencies
+[zip-header-api]: https://github.com/zip-rs/zip2/blob/v9.9.0/src/read/zip_archive.rs
+[tar-features]: https://docs.rs/crate/tar/0.4.45/features
+[sevenz-features]: https://docs.rs/crate/sevenz-rust2/0.21.0/features
