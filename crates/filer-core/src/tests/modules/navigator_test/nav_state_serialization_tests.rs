@@ -20,6 +20,7 @@ mod nav_state_serialization_tests {
             LocationRef::local("/tmp/two"),
         ];
         let state = NavState {
+            view: crate::ViewId(2),
             current: Some(LocationRef::local("/tmp/nav-state")),
             can_back: true,
             can_forward: false,
@@ -32,6 +33,7 @@ mod nav_state_serialization_tests {
         let restored: NavState = serde_json::from_str(&json).expect("location state should decode");
 
         assert_eq!(restored.current, state.current);
+        assert_eq!(restored.view, state.view);
         assert!(restored.can_back);
         assert_eq!(restored.selected, selected);
         assert!(!json.contains("current_location"));
@@ -63,5 +65,6 @@ mod nav_state_serialization_tests {
 
         let restored: NavState = serde_json::from_str(json).expect("missing current is optional");
         assert_eq!(restored.current, None);
+        assert_eq!(restored.view, crate::ViewId::DEFAULT);
     }
 }

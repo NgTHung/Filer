@@ -569,7 +569,7 @@
         assert!(
             matches!(
                 refresh,
-                ScanCommand::RefreshLocation {
+                ScanCommand::WatchRefresh {
                     location,
                     session: s,
                     ..
@@ -638,7 +638,7 @@
             .expect("scanner channel should remain open");
 
         match refresh {
-            ScanCommand::RefreshLocation {
+            ScanCommand::WatchRefresh {
                 location,
                 session,
                 pipeline: refresh_pipeline,
@@ -648,7 +648,7 @@
                 assert_eq!(session, current_session);
                 assert_eq!(refresh_pipeline, pipeline);
             }
-            other => panic!("expected RefreshLocation, got {other:?}"),
+            other => panic!("expected WatchRefresh, got {other:?}"),
         }
 
         assert!(

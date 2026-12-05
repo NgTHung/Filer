@@ -70,7 +70,7 @@ impl Module for NavigationModule {
             .expect("NavigationModule already initialized");
 
         let tx = self.nav_tx.clone();
-        handlers.on_builtin("navigate", move |cmd, _ctx| {
+        handlers.on_builtin("navigate", move |cmd, ctx| {
             if let Command::Navigate {
                 location,
                 session,
@@ -83,54 +83,63 @@ impl Module for NavigationModule {
                         session,
                         location,
                         request,
-                    },
+                    }
+                    .in_view(ctx.view),
                     "navigate",
                 );
             }
         });
 
         let tx = self.nav_tx.clone();
-        handlers.on_builtin("navigate.up", move |cmd, _ctx| {
+        handlers.on_builtin("navigate.up", move |cmd, ctx| {
             if let Command::NavigateUp { session, request } = cmd {
-                send_or_warn(&tx, NavCommand::Up(session, request), "navigate.up");
+                send_or_warn(
+                    &tx,
+                    NavCommand::Up(session, request).in_view(ctx.view),
+                    "navigate.up",
+                );
             }
         });
 
         let tx = self.nav_tx.clone();
-        handlers.on_builtin("navigate.back", move |cmd, _ctx| {
+        handlers.on_builtin("navigate.back", move |cmd, ctx| {
             if let Command::NavigateBack { session, request } = cmd {
-                send_or_warn(&tx, NavCommand::Back(session, request), "navigate.back");
+                send_or_warn(
+                    &tx,
+                    NavCommand::Back(session, request).in_view(ctx.view),
+                    "navigate.back",
+                );
             }
         });
 
         let tx = self.nav_tx.clone();
-        handlers.on_builtin("navigate.forward", move |cmd, _ctx| {
+        handlers.on_builtin("navigate.forward", move |cmd, ctx| {
             if let Command::NavigateForward { session, request } = cmd {
                 send_or_warn(
                     &tx,
-                    NavCommand::Forward(session, request),
+                    NavCommand::Forward(session, request).in_view(ctx.view),
                     "navigate.forward",
                 );
             }
         });
 
         let tx = self.nav_tx.clone();
-        handlers.on_builtin("navigate.refresh", move |cmd, _ctx| {
+        handlers.on_builtin("navigate.refresh", move |cmd, ctx| {
             if let Command::Refresh { session, request } = cmd {
                 send_or_warn(
                     &tx,
-                    NavCommand::Refresh(session, request),
+                    NavCommand::Refresh(session, request).in_view(ctx.view),
                     "navigate.refresh",
                 );
             }
         });
 
         let tx = self.nav_tx.clone();
-        handlers.on_builtin("navigate.pipeline", move |cmd, _ctx| {
+        handlers.on_builtin("navigate.pipeline", move |cmd, ctx| {
             if let Command::SetPipeline { session, config } = cmd {
                 send_or_warn(
                     &tx,
-                    NavCommand::SetPipeline { session, config },
+                    NavCommand::SetPipeline { session, config }.in_view(ctx.view),
                     "navigate.pipeline",
                 );
             }
