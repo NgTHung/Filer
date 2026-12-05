@@ -1,7 +1,7 @@
 ---
 id: "REL-009"
 title: "Scope read supersession to competing view requests"
-status: "To Do"
+status: In Progress
 priority: "High"
 type: "Bug"
 parent: "core:CORE-027"
@@ -10,7 +10,7 @@ rules: ["CORE-LIBRARY", "SESSION-BOUNDARY", "ACTOR-LONG-WORK"]
 risk: "High"
 tags: ["cancellation", "preview", "search", "navigation", "git", "bug", "ready-for-agent"]
 whitepaper: "docs/adr/0001-core-runtime-lifecycle.md"
-last_updated: "2026-12-05"
+last_updated: 2026-12-05
 ---
 
 ## Summary

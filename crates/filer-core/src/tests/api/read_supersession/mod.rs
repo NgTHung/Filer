@@ -1,0 +1,180 @@
+//! # Read supersession
+//!
+//! Provider and event barriers let competing reads overlap through the public
+//! command channel without depending on filesystem speed.
+
+use std::sync::Arc;
+
+use crate::model::fs_change::FsChangeKind;
+use crate::modules::navigation::NavigationModule;
+use crate::modules::navigation::navigator::NavCommand;
+use crate::modules::preview::PreviewModule;
+use crate::modules::scan::ScanModule;
+use crate::modules::watch::WatchModule;
+use crate::services::mime::DetectionStrategy;
+use crate::vfs::watch::FsChange;
+use crate::{Command, DirectoryLoadOptions, Event, FilerCore, LocationRef, PreviewOptions};
+use tokio::time::timeout;
+
+mod support;
+
+use support::{Call, GatedProvider, InjectedWatch, TIMEOUT, next_event};
+
+#[tokio::test]
+async fn preview_and_metadata_can_complete_in_either_order() {
+    for held in [Call::Metadata, Call::Preview] {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("file.txt");
+        std::fs::write(&path, "contents").unwrap();
+        let provider = Arc::new(GatedProvider::default());
+        let core = FilerCore::new();
+        core.load(PreviewModule::new(provider.clone()));
+        let events = core.event_receiver();
+        let session = create_session(&core, &events).await;
+        let preview_id = core.next_request_id();
+        let metadata_id = core.next_request_id();
+        let preview = Command::LoadPreview {
+            location: LocationRef::local(&path),
+            options: Some(PreviewOptions {
+                detection_strategy: DetectionStrategy::MagicBytes,
+                ..PreviewOptions::default()
+            }),
+            session,
+            request: preview_id,
+        };
+        let metadata = Command::LoadMetadata {
+            location: LocationRef::local(&path),
+            session,
+            request: metadata_id,
+        };
+        let (entered, release) = provider.hold(held, &path);
+        let (first, second) = if held == Call::Metadata {
+            (metadata, preview)
+        } else {
+            (preview, metadata)
+        };
+        let first_id = first.request_id().unwrap();
+        let second_id = second.request_id().unwrap();
+        let matches = |event: &Event, id| match event {
+            Event::PreviewReady {
+                session: actual,
+                request,
+                ..
+            } => *actual == session && *request == id && id == preview_id,
+            Event::MetadataLoaded {
+                session: actual,
+                request,
+                ..
+            } => *actual == session && *request == id && id == metadata_id,
+            _ => false,
+        };
+        core.send(first).unwrap();
+        timeout(TIMEOUT, entered).await.unwrap().unwrap();
+        core.send(second).unwrap();
+        next_event(&events, |event| matches(event, second_id)).await;
+        assert!(
+            release.send(()).is_ok(),
+            "the second read cancelled the first"
+        );
+        next_event(&events, |event| matches(event, first_id)).await;
+    }
+}
+
+#[tokio::test]
+async fn a_watched_change_refreshes_after_the_pending_navigation_page() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path();
+    let location = LocationRef::local(path);
+    let provider = Arc::new(GatedProvider::default());
+    let scan = ScanModule::new(provider.clone());
+    let nav = NavigationModule::new(scan.sender());
+    let nav_tx = nav.sender();
+    let (watch_tx, watch_rx) = flume::bounded(1);
+    let watch = WatchModule::with_refresh(Arc::new(InjectedWatch(watch_tx)), nav.sender());
+    let core = FilerCore::new();
+    core.load(scan);
+    core.load(nav);
+    core.load(watch);
+    let events = core.event_receiver();
+    let session = create_session(&core, &events).await;
+    let other_session = create_session(&core, &events).await;
+
+    core.send(Command::Watch {
+        location: location.clone(),
+        session,
+        request: core.next_request_id(),
+    })
+    .unwrap();
+    let changes = timeout(TIMEOUT, watch_rx.recv_async())
+        .await
+        .unwrap()
+        .unwrap();
+    let (entered, release) = provider.hold(Call::List, path);
+    let request = core.next_request_id();
+    core.send(Command::Navigate {
+        location,
+        session,
+        request,
+    })
+    .unwrap();
+    timeout(TIMEOUT, entered).await.unwrap().unwrap();
+    let is_state = |event: &Event| matches!(event, Event::CurrentNavigateState { session: actual, .. } if *actual == session);
+    next_event(&events, is_state).await;
+    for file in ["first.txt", "second.txt"] {
+        changes
+            .send(FsChange {
+                path: path.join(file),
+                kind: FsChangeKind::Created,
+            })
+            .unwrap();
+        next_event(
+            &events,
+            |event| matches!(event, Event::FsChanged { session: actual, .. } if *actual == session),
+        )
+        .await;
+    }
+    // The second change fences the first invalidation on the navigator channel.
+    nav_tx.send(NavCommand::GetState(session)).unwrap();
+    next_event(&events, is_state).await;
+    let fence = core.next_request_id();
+    core.send(Command::Scan {
+        location: LocationRef::local(path),
+        session: other_session,
+        pipeline: Default::default(),
+        load: DirectoryLoadOptions::default(),
+        request: fence,
+    })
+    .unwrap();
+    next_event(
+        &events,
+        |event| {
+            assert!(!matches!(event, Event::DirectoryPageLoaded { session: actual, .. } if *actual == session), "a refresh completed while the client listing was held");
+            matches!(event, Event::DirectoryPageLoaded { request, .. } if *request == fence)
+        },
+    )
+    .await;
+    let _ = release.send(());
+    let is_page = |event: &Event| matches!(event, Event::DirectoryPageLoaded { session: actual, .. } if *actual == session);
+    let first = next_event(&events, is_page).await;
+    assert!(
+        matches!(first, Event::DirectoryPageLoaded { request: actual, .. } if actual == request),
+        "{first:?}"
+    );
+    let refresh = next_event(&events, is_page).await;
+    assert!(
+        matches!(refresh, Event::DirectoryPageLoaded { request: actual, .. } if actual != request),
+        "{refresh:?}"
+    );
+}
+
+async fn create_session(
+    core: &FilerCore,
+    events: &flume::Receiver<Event>,
+) -> crate::model::session::SessionId {
+    let request = core.next_request_id();
+    core.send(Command::Handshake { request }).unwrap();
+    let Event::SessionCreated { session, .. } =
+        next_event(events, |event| matches!(event, Event::SessionCreated { request: actual, .. } if *actual == request)).await
+    else { unreachable!() };
+    session
+}
