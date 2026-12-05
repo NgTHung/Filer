@@ -423,9 +423,13 @@ priority and ID, not by this order:
    data loss and executor progress first. REL-007 follows for correlated command
    rejection and native-value validation.
 2. CORE-045, VFS-003, PIPELINE-011, CORE-046, and REL-009 establish browsing
-   correctness. Terminal browsing and UI-012 through UI-015 can proceed as their
-   dependencies permit. CORE-041 and CORE-032 provide performance evidence
-   alongside client work; VFS-002 retains its in-progress ownership.
+   correctness. PIPELINE-012, REL-016, MODULES-007, and REL-017 let one Session
+   serve several views, which the terminal column browser needs. NAV-003
+   precedes terminal folder navigation; PREVIEW-005 and PIPELINE-013 fix stale
+   previews and archive paging. Terminal browsing and UI-012 through UI-015 can
+   proceed as their dependencies permit. CORE-041 and CORE-032 provide
+   performance evidence alongside client work; VFS-002 retains its in-progress
+   ownership.
 3. OPS-004, OPS-005, and REL-008 establish mutation ordering, recovery, and
    closure. OPS-006 completes directory move fallback; TUI-006 exposes local
    operations only after these guarantees. VFS-004 fixes empty ZIP browsing.
