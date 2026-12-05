@@ -1,5 +1,6 @@
 pub mod cancel;
 pub(crate) mod native;
+pub(crate) mod read_slots;
 pub mod router;
 
 use std::collections::HashMap;

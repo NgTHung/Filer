@@ -178,3 +178,52 @@ async fn create_session(
     else { unreachable!() };
     session
 }
+
+#[tokio::test]
+async fn a_second_scan_view_leaves_the_first_listing_active() {
+    let root = tempfile::tempdir().unwrap();
+    let a = root.path().join("a");
+    let b = root.path().join("b");
+    std::fs::create_dir(&a).unwrap();
+    std::fs::create_dir(&b).unwrap();
+
+    let provider = Arc::new(GatedProvider::default());
+    let core = FilerCore::new();
+    core.load(ScanModule::new(provider.clone()));
+    let events = core.event_receiver();
+    let session = create_session(&core, &events).await;
+    let (entered, release) = provider.hold(Call::List, &a);
+    let send_scan = |path: &std::path::Path, view| {
+        let request = core.next_request_id();
+        core.send(
+            Command::Scan {
+                location: LocationRef::local(path),
+                session,
+                pipeline: Default::default(),
+                load: DirectoryLoadOptions::default(),
+                request,
+            }
+            .in_view(view),
+        )
+        .unwrap();
+        request
+    };
+
+    let first = send_scan(&a, crate::ViewId(1));
+    timeout(TIMEOUT, entered).await.unwrap().unwrap();
+    let second = send_scan(&b, crate::ViewId(2));
+    next_event(
+        &events,
+        |event| matches!(event, Event::DirectoryPageLoaded { request, .. } if *request == second),
+    )
+    .await;
+    assert!(
+        release.send(()).is_ok(),
+        "the second view cancelled the first"
+    );
+    next_event(
+        &events,
+        |event| matches!(event, Event::DirectoryPageLoaded { request, .. } if *request == first),
+    )
+    .await;
+}

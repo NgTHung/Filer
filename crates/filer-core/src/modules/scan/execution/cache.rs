@@ -19,11 +19,10 @@ use crate::model::node::NodeEntry;
 use crate::model::progress::{ProgressPhase, ProgressSnapshot, ProgressStatus, ProgressUnit};
 use crate::pipeline::{Pipeline, PipelineConfig, effective_listing};
 use crate::services::dir_cache::SharedDirCache;
-use crate::utils::channel::send_or_warn_async;
 use crate::vfs::context::ProviderCx;
 use crate::vfs::provider::ListingOptions;
 
-use super::{ScanEvents, emit_page_result, emit_scan_progress, is_latest, scan_target};
+use super::{ScanEvents, emit_page_result, scan_target};
 use crate::modules::scan::paging::{PageLoad, PagingSessions};
 
 pub(in crate::modules::scan) struct CacheScan<'a> {
@@ -55,10 +54,7 @@ pub(in crate::modules::scan) fn invalidate_cache(scan: &CacheScan<'_>) {
 
 pub(in crate::modules::scan) async fn scan_cached(scan: &CacheScan<'_>) -> bool {
     let ScanEvents {
-        events,
-        latest_scans,
-        session,
-        request,
+        session, request, ..
     } = scan.events;
     let cache_listing = if scan.load_options.is_paged() {
         effective_listing(scan.pipeline_config, scan.load_options.listing)
@@ -97,30 +93,25 @@ pub(in crate::modules::scan) async fn scan_cached(scan: &CacheScan<'_>) -> bool 
                 .await;
             }
             Ok(PageLoad::Cancelled) => {
-                emit_scan_progress(
-                    events,
-                    latest_scans,
-                    session,
-                    request,
-                    ProgressSnapshot::new(
+                scan.events
+                    .progress(ProgressSnapshot::new(
                         ProgressStatus::Cancelled,
                         ProgressPhase::Loading,
                         ProgressUnit::Entry,
                         0,
                         None,
                         scan_target(scan.path, Some(scan.parent_location)),
-                    ),
-                )
-                .await;
+                    ))
+                    .await;
             }
             Err(error) => {
-                if is_latest(latest_scans, session, request) {
-                    send_or_warn_async(
-                        events,
-                        Event::from_request_error(error, session, request),
-                        "scan cached page error",
-                    )
-                    .await;
+                if scan.events.is_current() {
+                    scan.events
+                        .send(
+                            Event::from_request_error(error, session, request),
+                            "scan cached page error",
+                        )
+                        .await;
                 }
             }
         }
@@ -131,66 +122,51 @@ pub(in crate::modules::scan) async fn scan_cached(scan: &CacheScan<'_>) -> bool 
     let (groups, load) = pipeline
         .execute_grouped(cached)
         .limited(scan.load_options.snapshot_limit());
-    emit_scan_progress(
-        events,
-        latest_scans,
-        session,
-        request,
-        ProgressSnapshot::new(
+    scan.events
+        .progress(ProgressSnapshot::new(
             ProgressStatus::Running,
             ProgressPhase::Processing,
             ProgressUnit::Entry,
             load.loaded_count,
             load.total_count,
             scan_target(scan.path, Some(scan.parent_location)),
-        ),
-    )
-    .await;
-    if !is_latest(latest_scans, session, request) {
+        ))
+        .await;
+    if !scan.events.is_current() {
         return true;
     }
-    emit_scan_progress(
-        events,
-        latest_scans,
-        session,
-        request,
-        ProgressSnapshot::new(
+    scan.events
+        .progress(ProgressSnapshot::new(
             ProgressStatus::Running,
             ProgressPhase::Emitting,
             ProgressUnit::Entry,
             load.loaded_count,
             load.total_count,
             scan_target(scan.path, Some(scan.parent_location)),
-        ),
-    )
-    .await;
-    send_or_warn_async(
-        events,
-        Event::DirectoryLoaded {
-            parent: scan.parent_location.clone(),
-            groups,
-            load,
-            session,
-            request,
-        },
-        "scan location result (cached)",
-    )
-    .await;
-    emit_scan_progress(
-        events,
-        latest_scans,
-        session,
-        request,
-        ProgressSnapshot::new(
+        ))
+        .await;
+    scan.events
+        .send(
+            Event::DirectoryLoaded {
+                parent: scan.parent_location.clone(),
+                groups,
+                load,
+                session,
+                request,
+            },
+            "scan location result (cached)",
+        )
+        .await;
+    scan.events
+        .progress(ProgressSnapshot::new(
             ProgressStatus::Completed,
             ProgressPhase::Finalizing,
             ProgressUnit::Entry,
             load.loaded_count,
             load.total_count,
             scan_target(scan.path, Some(scan.parent_location)),
-        ),
-    )
-    .await;
+        ))
+        .await;
     true
 }
 

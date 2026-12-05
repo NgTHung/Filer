@@ -18,12 +18,11 @@ use crate::model::location::{LocationId, LocationRef};
 use crate::model::progress::{ProgressPhase, ProgressSnapshot, ProgressStatus, ProgressUnit};
 use crate::pipeline::PipelineConfig;
 use crate::services::dir_cache::SharedDirCache;
-use crate::utils::channel::send_or_warn_async;
 use crate::vfs::context::ProviderCx;
 use crate::vfs::provider::{FsProvider, ListingOptions};
 
 use super::cache::store_snapshot;
-use super::{ScanEvents, emit_page_result, emit_scan_progress, is_latest, scan_target};
+use super::{ScanEvents, emit_page_result, scan_target};
 use crate::modules::scan::paging::{PageLoad, PagingSessions};
 
 pub(in crate::modules::scan) struct PagedScan<'a> {
@@ -55,10 +54,7 @@ pub(in crate::modules::scan) async fn scan_page(scan: PagedScan<'_>) {
         page_request,
     } = scan;
     let ScanEvents {
-        events,
-        latest_scans,
-        session,
-        request,
+        session, request, ..
     } = scan_events;
     let first_page = page_request.cursor.is_none();
     let cx = ProviderCx::with_cancel(cancel);
@@ -68,46 +64,36 @@ pub(in crate::modules::scan) async fn scan_page(scan: PagedScan<'_>) {
     {
         Ok(PageLoad::Page(page)) => page,
         Ok(PageLoad::Cancelled) => {
-            emit_scan_progress(
-                events,
-                latest_scans,
-                session,
-                request,
-                ProgressSnapshot::new(
+            scan_events
+                .progress(ProgressSnapshot::new(
                     ProgressStatus::Cancelled,
                     ProgressPhase::Loading,
                     ProgressUnit::Entry,
                     0,
                     None,
                     scan_target(path, Some(parent_location)),
-                ),
-            )
-            .await;
+                ))
+                .await;
             return;
         }
         Err(error) => {
-            if is_latest(latest_scans, session, request) {
-                emit_scan_progress(
-                    events,
-                    latest_scans,
-                    session,
-                    request,
-                    ProgressSnapshot::new(
+            if scan_events.is_current() {
+                scan_events
+                    .progress(ProgressSnapshot::new(
                         ProgressStatus::Failed,
                         ProgressPhase::Loading,
                         ProgressUnit::Entry,
                         0,
                         None,
                         scan_target(path, Some(parent_location)),
-                    ),
-                )
-                .await;
-                send_or_warn_async(
-                    events,
-                    Event::from_request_error(error, session, request),
-                    "scan page error",
-                )
-                .await;
+                    ))
+                    .await;
+                scan_events
+                    .send(
+                        Event::from_request_error(error, session, request),
+                        "scan page error",
+                    )
+                    .await;
             }
             return;
         }
@@ -125,21 +111,16 @@ pub(in crate::modules::scan) async fn scan_page(scan: PagedScan<'_>) {
     }
 
     if cancel.is_cancelled() {
-        emit_scan_progress(
-            events,
-            latest_scans,
-            session,
-            request,
-            ProgressSnapshot::new(
+        scan_events
+            .progress(ProgressSnapshot::new(
                 ProgressStatus::Cancelled,
                 ProgressPhase::Loading,
                 ProgressUnit::Entry,
                 0,
                 None,
                 scan_target(path, Some(parent_location)),
-            ),
-        )
-        .await;
+            ))
+            .await;
         return;
     }
 

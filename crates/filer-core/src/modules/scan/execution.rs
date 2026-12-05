@@ -12,9 +12,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use rapidhash::fast::RandomState;
-
-use crate::actors::cancel::CancellationToken;
+use crate::actors::read_slots::ReadSlot;
 use crate::api::event_sink::EventSink;
 use crate::api::events::Event;
 use crate::model::directory::{DirectoryLoadOptions, DirectoryLoadState, DirectoryPageResult};
@@ -50,14 +48,13 @@ pub(super) struct ScanTarget {
 #[derive(Clone, Copy)]
 pub(super) struct ScanEvents<'a> {
     pub events: &'a EventSink,
-    pub latest_scans: &'a scc::HashMap<SessionId, RequestId, RandomState>,
+    pub slot: &'a ReadSlot,
     pub session: SessionId,
     pub request: RequestId,
 }
 
 pub(super) struct ScanResources<'a> {
     pub provider: &'a Arc<dyn FsProvider>,
-    pub cancel: &'a CancellationToken,
     pub cache: Option<&'a SharedDirCache>,
     pub paging: &'a PagingSessions,
 }
@@ -72,16 +69,11 @@ pub(super) async fn scan_directory(
 ) {
     let ScanResources {
         provider,
-        cancel,
         cache,
         paging,
     } = resources;
-    let ScanEvents {
-        events,
-        latest_scans,
-        session,
-        request,
-    } = scan_events;
+    let session = scan_events.session;
+    let cancel = &scan_events.slot.cancel;
     let ScanTarget {
         path,
         parent_location,
@@ -103,57 +95,42 @@ pub(super) async fn scan_directory(
         invalidate_cache(&cache_scan);
     }
 
-    emit_scan_progress(
-        events,
-        latest_scans,
-        session,
-        request,
-        ProgressSnapshot::new(
+    scan_events
+        .progress(ProgressSnapshot::new(
             ProgressStatus::Started,
             ProgressPhase::Loading,
             ProgressUnit::Step,
             0,
             None,
             scan_target(path, Some(&parent_location)),
-        ),
-    )
-    .await;
+        ))
+        .await;
 
-    emit_scan_progress(
-        events,
-        latest_scans,
-        session,
-        request,
-        ProgressSnapshot::new(
+    scan_events
+        .progress(ProgressSnapshot::new(
             ProgressStatus::Running,
             ProgressPhase::CacheLookup,
             ProgressUnit::Step,
             0,
             None,
             scan_target(path, Some(&parent_location)),
-        ),
-    )
-    .await;
+        ))
+        .await;
     if scan_cached(&cache_scan).await {
         return;
     }
 
     tracing::trace!(path = %path.display(), session = %session, "Directory scan cache miss, listing provider");
-    emit_scan_progress(
-        events,
-        latest_scans,
-        session,
-        request,
-        ProgressSnapshot::new(
+    scan_events
+        .progress(ProgressSnapshot::new(
             ProgressStatus::Running,
             ProgressPhase::Loading,
             ProgressUnit::Entry,
             0,
             None,
             scan_target(path, Some(&parent_location)),
-        ),
-    )
-    .await;
+        ))
+        .await;
 
     if let Some(page_request) = load_options.page_request() {
         scan_page(PagedScan {
@@ -196,95 +173,82 @@ pub(super) async fn emit_page_result(
     context: &'static str,
 ) {
     let ScanEvents {
-        events,
-        latest_scans,
-        session,
-        request,
+        session, request, ..
     } = scan_events;
     let page_state = page.state.clone();
-    emit_scan_progress(
-        events,
-        latest_scans,
-        session,
-        request,
-        ProgressSnapshot::new(
+    scan_events
+        .progress(ProgressSnapshot::new(
             ProgressStatus::Running,
             ProgressPhase::Processing,
             ProgressUnit::Entry,
             page_state.page_count,
             page_state.total_count,
             scan_target(path, Some(&parent_location)),
-        ),
-    )
-    .await;
-    if !is_latest(latest_scans, session, request) {
+        ))
+        .await;
+    if !scan_events.is_current() {
         return;
     }
 
     let groups = Pipeline::from_config(pipeline_config).execute_grouped(page.entries);
-    emit_scan_progress(
-        events,
-        latest_scans,
-        session,
-        request,
-        ProgressSnapshot::new(
+    scan_events
+        .progress(ProgressSnapshot::new(
             ProgressStatus::Running,
             ProgressPhase::Emitting,
             ProgressUnit::Entry,
             page_state.page_count,
             page_state.total_count,
             scan_target(path, Some(&parent_location)),
-        ),
-    )
-    .await;
-    send_or_warn_async(
-        events,
-        Event::DirectoryPageLoaded {
-            parent: parent_location.clone(),
-            groups,
-            page: page_state.clone(),
-            session,
-            request,
-        },
-        context,
-    )
-    .await;
-    emit_scan_progress(
-        events,
-        latest_scans,
-        session,
-        request,
-        ProgressSnapshot::new(
+        ))
+        .await;
+    scan_events
+        .send(
+            Event::DirectoryPageLoaded {
+                parent: parent_location.clone(),
+                groups,
+                page: page_state.clone(),
+                session,
+                request,
+            },
+            context,
+        )
+        .await;
+    scan_events
+        .progress(ProgressSnapshot::new(
             ProgressStatus::Completed,
             ProgressPhase::Finalizing,
             ProgressUnit::Entry,
             page_state.page_count,
             page_state.total_count,
             scan_target(path, Some(&parent_location)),
-        ),
-    )
-    .await;
+        ))
+        .await;
 }
 
-pub(super) async fn emit_scan_progress(
-    events: &EventSink,
-    latest_scans: &scc::HashMap<SessionId, RequestId, RandomState>,
-    session: SessionId,
-    request: RequestId,
-    snapshot: ProgressSnapshot,
-) {
-    if !is_latest(latest_scans, session, request) {
-        return;
+impl ScanEvents<'_> {
+    fn is_current(self) -> bool {
+        self.slot.is_current()
     }
-    send_or_warn_async(
-        events,
-        Event::ProgressUpdated {
-            scope: ProgressScope::scan(session, request),
-            snapshot,
-        },
-        "scan progress",
-    )
-    .await;
+
+    async fn progress(self, snapshot: ProgressSnapshot) {
+        if self.is_current()
+            || (snapshot.status == ProgressStatus::Cancelled && self.slot.is_latest())
+        {
+            send_or_warn_async(
+                self.events,
+                Event::ProgressUpdated {
+                    scope: ProgressScope::scan(self.session, self.request),
+                    snapshot,
+                },
+                "scan progress",
+            )
+            .await;
+        }
+    }
+
+    async fn send(self, event: Event, context: &'static str) {
+        self.slot.send(self.events, event, context).await;
+    }
 }
 
 pub(super) fn scan_target(path: &Path, location: Option<&LocationRef>) -> Option<ProgressTarget> {
@@ -292,16 +256,6 @@ pub(super) fn scan_target(path: &Path, location: Option<&LocationRef>) -> Option
         .cloned()
         .map(ProgressTarget::Location)
         .or_else(|| Some(ProgressTarget::Path(path.to_path_buf())))
-}
-
-pub(super) fn is_latest(
-    latest_scans: &scc::HashMap<SessionId, RequestId, RandomState>,
-    session: SessionId,
-    request: RequestId,
-) -> bool {
-    latest_scans
-        .read_sync(&session, |_, latest| *latest == request)
-        .unwrap_or(false)
 }
 
 pub(super) fn limited_entries(
