@@ -313,3 +313,51 @@ async fn a_new_preview_replaces_only_the_preview_in_its_view() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn scoped_metadata_replaces_older_work_in_the_same_view() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("entry.txt");
+    std::fs::write(&path, "metadata").unwrap();
+    let provider = Arc::new(GatedProvider::default());
+    let core = FilerCore::new();
+    core.load(PreviewModule::new(provider.clone()));
+    let events = core.event_receiver();
+    let session = create_session(&core, &events).await;
+    let send = |view| {
+        let request = core.next_request_id();
+        core.send(
+            Command::LoadMetadata {
+                session,
+                location: LocationRef::local(&path),
+                request,
+            }
+            .in_view(view),
+        )
+        .unwrap();
+        request
+    };
+
+    let (entered, mut release) = provider.hold(Call::Metadata, &path);
+    let stale = send(crate::ViewId(1));
+    timeout(TIMEOUT, entered).await.unwrap().unwrap();
+    let (entered, independent_release) = provider.hold(Call::Metadata, &path);
+    let independent = send(crate::ViewId(2));
+    timeout(TIMEOUT, entered).await.unwrap().unwrap();
+
+    let replacement = send(crate::ViewId(1));
+    next_event(
+        &events,
+        |event| matches!(event, Event::MetadataLoaded { request, .. } if *request == replacement),
+    )
+    .await;
+    timeout(TIMEOUT, release.closed())
+        .await
+        .expect("prior metadata read should be cancelled");
+    independent_release.send(()).unwrap();
+    next_event(&events, |event| {
+        assert!(!matches!(event, Event::MetadataLoaded { request, .. } if *request == stale));
+        matches!(event, Event::MetadataLoaded { request, .. } if *request == independent)
+    })
+    .await;
+}
