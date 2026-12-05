@@ -18,6 +18,7 @@
 
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: location.clone(),
                 session,
                 pipeline: default_pipeline(),
@@ -28,6 +29,7 @@
         tokio::task::yield_now().await;
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location,
                 session,
                 pipeline: default_pipeline(),
@@ -80,6 +82,7 @@
 
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: location_ref(path.clone()),
                 session,
                 pipeline: default_pipeline(),
@@ -90,6 +93,7 @@
         tokio::task::yield_now().await;
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: location_ref(path),
                 session,
                 pipeline: default_pipeline(),
@@ -142,6 +146,7 @@
 
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: location_ref(path.clone()),
                 session,
                 pipeline: default_pipeline(),
@@ -152,6 +157,7 @@
         tokio::task::yield_now().await;
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: location_ref(path),
                 session,
                 pipeline: default_pipeline(),
@@ -207,6 +213,7 @@
 
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: location_ref(path.clone()),
                 session,
                 pipeline: pipeline.clone(),
@@ -217,6 +224,7 @@
         tokio::task::yield_now().await;
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: location_ref(path),
                 session,
                 pipeline,
@@ -274,6 +282,7 @@
 
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: location.clone(),
                 session,
                 pipeline: default_pipeline(),
@@ -284,6 +293,7 @@
         tokio::task::yield_now().await;
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location,
                 session,
                 pipeline: default_pipeline(),
@@ -349,6 +359,7 @@
 
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: location.clone(),
                 session,
                 pipeline: pipeline.clone(),
@@ -359,6 +370,7 @@
         tokio::task::yield_now().await;
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location,
                 session,
                 pipeline,

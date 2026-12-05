@@ -31,3 +31,14 @@ impl std::fmt::Display for RequestId {
         write!(f, "request:{}", self.0)
     }
 }
+
+/// Client-assigned identity for a view within a Session.
+///
+/// Reuse an ID while issuing requests that update the same view.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ViewId(pub u64);
+
+impl ViewId {
+    /// The view used by commands submitted without an explicit view.
+    pub const DEFAULT: Self = Self(0);
+}

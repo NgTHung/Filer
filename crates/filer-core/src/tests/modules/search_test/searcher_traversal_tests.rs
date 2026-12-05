@@ -24,6 +24,7 @@ mod searcher_traversal_tests {
         let query = SearchQuery::parse("txt").unwrap();
         cmd_tx
             .send(SearchCommand::Search {
+                view: Default::default(),
                 query,
                 root: LocationRef::local("/root"),
                 event_mode: SearchEventMode::Location,
@@ -77,6 +78,7 @@ mod searcher_traversal_tests {
         let query = SearchQuery::parse("level depth:1").unwrap();
         cmd_tx
             .send(SearchCommand::Search {
+                view: Default::default(),
                 query,
                 root: LocationRef::local("/root"),
                 event_mode: SearchEventMode::Location,
@@ -132,6 +134,7 @@ mod searcher_traversal_tests {
         let query = SearchQuery::parse("rs").unwrap();
         cmd_tx
             .send(SearchCommand::Search {
+                view: Default::default(),
                 query,
                 root: LocationRef::local("/root"),
                 event_mode: SearchEventMode::Location,

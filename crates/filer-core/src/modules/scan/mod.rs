@@ -82,7 +82,7 @@ impl Module for ScanModule {
         let scan_rx = self.scan_rx.take().expect("ScanModule already initialized");
 
         let tx = self.scan_tx.clone();
-        handlers.on_builtin("scan", move |cmd, _ctx| {
+        handlers.on_builtin("scan", move |cmd, ctx| {
             if let Command::Scan {
                 location,
                 session,
@@ -94,6 +94,7 @@ impl Module for ScanModule {
                 send_or_warn(
                     &tx,
                     ScanCommand::ScanLocation {
+                        view: ctx.view.unwrap_or_default(),
                         location,
                         session,
                         pipeline,
@@ -106,11 +107,13 @@ impl Module for ScanModule {
         });
 
         let tx = self.scan_tx.clone();
-        handlers.on_builtin("scan.cancel", move |cmd, _ctx| {
+        handlers.on_builtin("scan.cancel", move |cmd, ctx| {
             if let Command::CancelScan { session } = cmd {
-                send_or_warn(&tx, ScanCommand::Cancel(session), "scan.cancel");
+                send_or_warn(&tx, ScanCommand::Cancel(session, ctx.view), "scan.cancel");
             }
         });
+
+        handlers.on_view_read_cleanup("scanner", self.scan_tx.clone(), ScanCommand::CloseView);
 
         handlers.on_cleanup("scanner", self.scan_tx.clone(), ScanCommand::Close);
 

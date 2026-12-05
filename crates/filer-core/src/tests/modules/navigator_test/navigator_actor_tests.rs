@@ -50,6 +50,7 @@
         let target = Location::local("/tmp/nav-target");
         cmd_tx
             .send(NavCommand::NavigateToLocation {
+                view: Default::default(),
                 session,
                 location: LocationRef::from(&target),
                 request: crate::model::request::RequestId::new(),
@@ -99,6 +100,7 @@
 
         cmd_tx
             .send(NavCommand::NavigateToLocation {
+                view: Default::default(),
                 session,
                 location: LocationRef::id_only(LocationId(999)),
                 request,
@@ -147,6 +149,7 @@
 
         cmd_tx
             .send(NavCommand::NavigateToLocation {
+                view: Default::default(),
                 session,
                 location: LocationRef::from(&location),
                 request: crate::model::request::RequestId::new(),
@@ -197,6 +200,7 @@
 
         cmd_tx
             .send(NavCommand::NavigateToLocation {
+                view: Default::default(),
                 session,
                 location: LocationRef::descriptor_only(descriptor.clone()),
                 request: crate::model::request::RequestId::new(),
@@ -248,6 +252,7 @@
 
         cmd_tx
             .send(NavCommand::NavigateToLocation {
+                view: Default::default(),
                 session,
                 location: LocationRef::local("/tmp/location-refresh"),
                 request: crate::model::request::RequestId::new(),
@@ -262,8 +267,7 @@
         cmd_tx
             .send(NavCommand::Refresh(
                 session,
-                crate::model::request::RequestId::new(),
-            ))
+                crate::model::request::RequestId::new(), Default::default()))
             .unwrap();
 
         let refresh = timeout(Duration::from_millis(100), scanner_rx.recv_async())
@@ -294,6 +298,7 @@
 
         cmd_tx
             .send(NavCommand::NavigateToLocation {
+                view: Default::default(),
                 session,
                 location: LocationRef::from(&first),
                 request: crate::model::request::RequestId::new(),
@@ -301,6 +306,7 @@
             .unwrap();
         cmd_tx
             .send(NavCommand::NavigateToLocation {
+                view: Default::default(),
                 session,
                 location: LocationRef::local("/tmp/location-back-b"),
                 request: crate::model::request::RequestId::new(),
@@ -319,8 +325,7 @@
         cmd_tx
             .send(NavCommand::Back(
                 session,
-                crate::model::request::RequestId::new(),
-            ))
+                crate::model::request::RequestId::new(), Default::default()))
             .unwrap();
 
         let scan = timeout(Duration::from_millis(100), scanner_rx.recv_async())
@@ -352,6 +357,7 @@
 
         cmd_tx
             .send(NavCommand::NavigateToLocation {
+                view: Default::default(),
                 session,
                 location: LocationRef::local("/tmp/back-current"),
                 request: crate::model::request::RequestId::new(),
@@ -362,6 +368,7 @@
 
         cmd_tx
             .send(NavCommand::NavigateToLocation {
+                view: Default::default(),
                 session,
                 location: LocationRef::local("/tmp/back-next"),
                 request: crate::model::request::RequestId::new(),
@@ -374,8 +381,7 @@
         cmd_tx
             .send(NavCommand::Back(
                 session,
-                crate::model::request::RequestId::new(),
-            ))
+                crate::model::request::RequestId::new(), Default::default()))
             .unwrap();
 
         // Should process without panic
@@ -401,6 +407,7 @@
 
         cmd_tx
             .send(NavCommand::NavigateToLocation {
+                view: Default::default(),
                 session,
                 location: LocationRef::local("/tmp/forward-current"),
                 request: crate::model::request::RequestId::new(),
@@ -410,6 +417,7 @@
 
         cmd_tx
             .send(NavCommand::NavigateToLocation {
+                view: Default::default(),
                 session,
                 location: LocationRef::local("/tmp/forward-next"),
                 request: crate::model::request::RequestId::new(),
@@ -420,8 +428,7 @@
         cmd_tx
             .send(NavCommand::Back(
                 session,
-                crate::model::request::RequestId::new(),
-            ))
+                crate::model::request::RequestId::new(), Default::default()))
             .unwrap();
         tokio::time::sleep(Duration::from_millis(10)).await;
 
@@ -429,8 +436,7 @@
         cmd_tx
             .send(NavCommand::Forward(
                 session,
-                crate::model::request::RequestId::new(),
-            ))
+                crate::model::request::RequestId::new(), Default::default()))
             .unwrap();
         tokio::time::sleep(Duration::from_millis(10)).await;
 
@@ -453,7 +459,7 @@
         let session = session(1);
 
         // Request state
-        cmd_tx.send(NavCommand::GetState(session)).unwrap();
+        cmd_tx.send(NavCommand::GetState(session, Default::default())).unwrap();
 
         // Should emit state event
         let result = timeout(Duration::from_millis(100), event_rx.recv_async()).await;
@@ -483,7 +489,7 @@
 
         // Update pipeline
         cmd_tx
-            .send(NavCommand::SetPipeline { session, config })
+            .send(NavCommand::SetPipeline { view: Default::default(), session, config })
             .unwrap();
         tokio::time::sleep(Duration::from_millis(10)).await;
 
@@ -507,6 +513,7 @@
 
         cmd_tx
             .send(NavCommand::NavigateToLocation {
+                view: Default::default(),
                 session,
                 location: LocationRef::local("/tmp/refresh-current"),
                 request: crate::model::request::RequestId::new(),
@@ -521,8 +528,7 @@
         cmd_tx
             .send(NavCommand::Refresh(
                 session,
-                crate::model::request::RequestId::new(),
-            ))
+                crate::model::request::RequestId::new(), Default::default()))
             .unwrap();
 
         // Should trigger a new scan
@@ -546,6 +552,7 @@
         let session = session(1);
         cmd_tx
             .send(NavCommand::NavigateToLocation {
+                view: Default::default(),
                 session,
                 location: current_ref.clone(),
                 request: crate::model::request::RequestId::new(),
@@ -569,7 +576,7 @@
         assert!(
             matches!(
                 refresh,
-                ScanCommand::RefreshLocation {
+                ScanCommand::WatchRefresh {
                     location,
                     session: s,
                     ..
@@ -599,6 +606,7 @@
 
         cmd_tx
             .send(NavCommand::NavigateToLocation {
+                view: Default::default(),
                 session: current_session,
                 location: current_ref.clone(),
                 request: crate::model::request::RequestId::new(),
@@ -606,6 +614,7 @@
             .unwrap();
         cmd_tx
             .send(NavCommand::NavigateToLocation {
+                view: Default::default(),
                 session: other_session,
                 location: LocationRef::from(&other),
                 request: crate::model::request::RequestId::new(),
@@ -613,6 +622,7 @@
             .unwrap();
         cmd_tx
             .send(NavCommand::SetPipeline {
+                view: Default::default(),
                 session: current_session,
                 config: pipeline.clone(),
             })
@@ -638,7 +648,7 @@
             .expect("scanner channel should remain open");
 
         match refresh {
-            ScanCommand::RefreshLocation {
+            ScanCommand::WatchRefresh {
                 location,
                 session,
                 pipeline: refresh_pipeline,
@@ -648,7 +658,7 @@
                 assert_eq!(session, current_session);
                 assert_eq!(refresh_pipeline, pipeline);
             }
-            other => panic!("expected RefreshLocation, got {other:?}"),
+            other => panic!("expected WatchRefresh, got {other:?}"),
         }
 
         assert!(

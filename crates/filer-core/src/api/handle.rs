@@ -103,6 +103,7 @@ impl FilerCore {
         let handlers = Arc::new(HandlerRegistry::new());
 
         let ctx = HandlerContext {
+            view: None,
             events: event_sink.clone(),
             sessions: sessions.clone(),
             registry: registry.clone(),

@@ -16,6 +16,7 @@ mod cache_tests {
 
         cmd_tx
             .send(PreviewCommand::Generate {
+                view: Default::default(),
                 location: LocationRef::local(&path),
                 options: None,
                 event_mode: PreviewEventMode::Location,
@@ -44,6 +45,7 @@ mod cache_tests {
 
         cmd_tx
             .send(PreviewCommand::Generate {
+                view: Default::default(),
                 location: LocationRef::local(path),
                 options: None,
                 event_mode: PreviewEventMode::Location,
@@ -70,6 +72,7 @@ mod cache_tests {
 
         cmd_tx
             .send(PreviewCommand::Generate {
+                view: Default::default(),
                 location: LocationRef::local(&path),
                 options: None,
                 event_mode: PreviewEventMode::Location,

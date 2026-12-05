@@ -13,6 +13,7 @@
         let session = SessionId::new();
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: LocationRef::local("/tmp/location-page"),
                 session,
                 pipeline: default_pipeline(),
@@ -47,6 +48,7 @@
 
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: location_ref(path.clone()),
                 session,
                 pipeline: default_pipeline(),
@@ -64,6 +66,7 @@
 
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: location_ref(path.clone()),
                 session,
                 pipeline: default_pipeline(),
@@ -106,6 +109,7 @@
             let session = SessionId::new();
             cmd_tx
             .send(ScanCommand::ScanLocation {
+                    view: Default::default(),
                     location: location_ref(path.clone()),
                     session,
                     pipeline: default_pipeline(),
@@ -144,6 +148,7 @@
             let session = SessionId::new();
             cmd_tx
             .send(ScanCommand::ScanLocation {
+                    view: Default::default(),
                     location: location_ref(path.clone()),
                     session,
                     pipeline: default_pipeline(),
@@ -187,6 +192,7 @@
         let scan_session = SessionId::new();
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: location_ref(path.clone()),
                 session: scan_session,
                 pipeline: default_pipeline(),
@@ -201,6 +207,7 @@
         let refresh_session = SessionId::new();
         cmd_tx
             .send(ScanCommand::RefreshLocation {
+                view: Default::default(),
                 location: location_ref(path.clone()),
                 session: refresh_session,
                 pipeline: default_pipeline(),
@@ -241,6 +248,7 @@
         let session = SessionId::new();
         cmd_tx
             .send(ScanCommand::RefreshLocation {
+                view: Default::default(),
                 location: location_ref(PathBuf::from("/tmp/page-refresh-generation")),
                 session,
                 pipeline: default_pipeline(),
@@ -257,6 +265,7 @@
         );
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: location_ref(PathBuf::from("/tmp/page-refresh-generation")),
                 session,
                 pipeline: default_pipeline(),
@@ -271,6 +280,7 @@
         let request = RequestId::new();
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: location_ref(PathBuf::from("/tmp/page-refresh-generation")),
                 session,
                 pipeline: default_pipeline(),
@@ -305,6 +315,7 @@
         let session = SessionId::new();
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: location_ref(PathBuf::from("/tmp/page-fallback")),
                 session,
                 pipeline: PipelineConfig::with_default_sort(),
@@ -337,6 +348,7 @@
         let pipeline = PipelineConfig::default().sort(SortField::Name, SortOrder::Ascending, true);
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: location_ref(PathBuf::from("/tmp/sorted-page")),
                 session,
                 pipeline: pipeline.clone(),
@@ -357,6 +369,7 @@
 
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: location_ref(PathBuf::from("/tmp/sorted-page")),
                 session,
                 pipeline,
@@ -388,6 +401,7 @@
         let pipeline = PipelineConfig::default().group_by(GroupBy::Extension);
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: location_ref(PathBuf::from("/tmp/grouped-page")),
                 session,
                 pipeline: pipeline.clone(),
@@ -409,6 +423,7 @@
 
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: location_ref(PathBuf::from("/tmp/grouped-page")),
                 session,
                 pipeline,
@@ -449,6 +464,7 @@
         let snapshot_session = SessionId::new();
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: location_ref(path.clone()),
                 session: snapshot_session,
                 pipeline: pipeline.clone(),
@@ -471,6 +487,7 @@
         let paged_session = SessionId::new();
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: location_ref(path.clone()),
                 session: paged_session,
                 pipeline: pipeline.clone(),
@@ -495,6 +512,7 @@
         while let Some(cursor) = next_cursor {
             cmd_tx
             .send(ScanCommand::ScanLocation {
+                    view: Default::default(),
                     location: location_ref(path.clone()),
                     session: paged_session,
                     pipeline: pipeline.clone(),
@@ -551,6 +569,7 @@
         let session = SessionId::new();
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: location_ref(PathBuf::from("/tmp/fallback-page")),
                 session,
                 pipeline: PipelineConfig::default().sort(
@@ -590,6 +609,7 @@
         let session = SessionId::new();
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: location_ref(PathBuf::from("/tmp/filter-page")),
                 session,
                 pipeline: PipelineConfig::default()
@@ -629,6 +649,7 @@
         let session = SessionId::new();
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: location_ref(PathBuf::from("/tmp/filter-cursor")),
                 session,
                 pipeline: pipeline.clone(),
@@ -650,6 +671,7 @@
 
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: location_ref(PathBuf::from("/tmp/filter-cursor")),
                 session,
                 pipeline,
@@ -688,6 +710,7 @@
         let session = SessionId::new();
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: location_ref(PathBuf::from("/tmp/filter-budget")),
                 session,
                 pipeline: PipelineConfig::default()

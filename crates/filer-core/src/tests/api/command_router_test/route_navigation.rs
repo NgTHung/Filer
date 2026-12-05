@@ -24,6 +24,7 @@
                 session: s,
                 location,
                 request: r,
+                ..
             } => {
                 assert_eq!(s, session, "SessionId must be preserved");
                 assert_eq!(location, location_ref, "LocationRef must be forwarded");
@@ -47,7 +48,7 @@
             .expect("NavCommand channel closed");
 
         match nav_cmd {
-            NavCommand::Up(s, r) => {
+            NavCommand::Up(s, r, _) => {
                 assert_eq!(s, session, "SessionId must be preserved");
                 assert_eq!(r, request, "RequestId must be preserved");
             }
@@ -69,7 +70,7 @@
             .expect("NavCommand channel closed");
 
         match nav_cmd {
-            NavCommand::Refresh(s, r) => {
+            NavCommand::Refresh(s, r, _) => {
                 assert_eq!(s, session, "SessionId must be preserved");
                 assert_eq!(r, request, "RequestId must be preserved");
             }
@@ -105,6 +106,7 @@
                 event_mode,
                 session: s,
                 request: r,
+                ..
             } => {
                 assert_eq!(query.text, "report", "Query text must be forwarded");
                 assert_eq!(root, location_ref, "LocationRef must be forwarded");
@@ -187,6 +189,7 @@
                 pipeline: p,
                 load,
                 request: r,
+                ..
             } => {
                 assert_eq!(location, location_ref, "LocationRef must be forwarded");
                 assert_eq!(s, session, "SessionId must be preserved");
@@ -229,7 +232,7 @@
             .expect("SearchCommand channel closed");
 
         match cancel_cmd {
-            SearchCommand::Cancel(s) => {
+            SearchCommand::Cancel(s, _) => {
                 assert_eq!(s, session, "Session must be the same for Cancel request");
             }
             other => panic!("Expected SearchCommand::Cancel, got {:?}", other),

@@ -200,12 +200,19 @@ impl Module for GitDecorationsModule {
                             parent: request.parent.clone(),
                             visible: request.visible.clone(),
                             session,
+                            view: context.view.unwrap_or_default(),
                             request: request.request,
                         },
                         "git status",
                     );
                 })
             });
+
+        ctx.handlers.on_view_read_cleanup(
+            "git-decorations",
+            self.command_tx.clone(),
+            GitDecorationCommand::CloseView,
+        );
 
         ctx.handlers.on_cleanup(
             "git-decorations",

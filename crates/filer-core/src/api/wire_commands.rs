@@ -26,7 +26,7 @@ use crate::api::commands::Command;
 use crate::model::directory::DirectoryLoadOptions;
 use crate::model::location::LocationRef;
 use crate::model::operation::{OperationId, OperationQueueResolution};
-use crate::model::request::RequestId;
+use crate::model::request::{RequestId, ViewId};
 use crate::model::session::SessionId;
 use crate::pipeline::PipelineConfig;
 
@@ -46,6 +46,10 @@ macro_rules! built_in_wire_commands {
         #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
         #[serde(tag = "type", rename_all = "snake_case")]
         pub enum WireCommand {
+            InView {
+                view: ViewId,
+                command: Box<WireCommand>,
+            },
             $(
                 $variant {
                     $( $field: $ty ),*
@@ -62,6 +66,7 @@ macro_rules! built_in_wire_commands {
         impl From<WireCommand> for Command {
             fn from(command: WireCommand) -> Self {
                 match command {
+                    WireCommand::InView { view, command } => Command::from(*command).in_view(view),
                     $(
                         WireCommand::$variant { $( $field ),* } => {
                             Command::$variant { $( $field ),* }
@@ -78,6 +83,10 @@ macro_rules! built_in_wire_commands {
 
             fn try_from(command: Command) -> Result<Self, Self::Error> {
                 match command {
+                    Command::InView { view, command } => Ok(WireCommand::InView {
+                        view,
+                        command: Box::new(WireCommand::try_from(command.into_command())?),
+                    }),
                     $(
                         Command::$variant { $( $field ),* } => {
                             Ok(WireCommand::$variant { $( $field ),* })
@@ -228,6 +237,11 @@ built_in_wire_commands! {
         session: SessionId,
     },
     Handshake {
+        request: RequestId,
+    },
+    CloseView {
+        session: SessionId,
+        view: ViewId,
         request: RequestId,
     },
 }

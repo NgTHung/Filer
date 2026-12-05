@@ -40,7 +40,7 @@ mod searcher_lifecycle_tests {
 
         // Cancel a session that doesn't exist — should not crash
         cmd_tx
-            .send(SearchCommand::Cancel(SessionId::new()))
+            .send(SearchCommand::Cancel(SessionId::new(), None))
             .unwrap();
 
         tokio::time::sleep(Duration::from_millis(100)).await;

@@ -149,6 +149,7 @@ fn handle_core(model: &mut Model, event: Event) -> Effects {
         Event::PreviewFailed { .. } => (),
         Event::SessionCreated { .. } => (),
         Event::SessionDestroyed(..) => (),
+        Event::ViewClosed { .. } => (),
         Event::CurrentNavigateState { state, .. } => {
             model.nav = state;
         }

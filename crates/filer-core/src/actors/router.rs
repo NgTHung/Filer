@@ -79,7 +79,7 @@ impl CommandRouter {
                 }
                 Some(true)
                     if !matches!(
-                        &command,
+                        command.unscoped(),
                         Command::CancelOperation { .. }
                             | Command::InspectOperationQueue { .. }
                             | Command::ResolveOperationQueue { .. }
@@ -94,6 +94,24 @@ impl CommandRouter {
         }
 
         Self::trace_dispatch(&command);
+
+        if let Command::CloseView {
+            session,
+            view,
+            request,
+        } = *command.unscoped()
+        {
+            let event = match self.handlers.cleanup_view((session, view)).await {
+                Ok(()) => Event::ViewClosed {
+                    session,
+                    view,
+                    request,
+                },
+                Err(error) => Event::from_request_error(error, session, request),
+            };
+            send_or_warn_async(&self.ctx.events, event, "close view").await;
+            return;
+        }
 
         if let Some(command) = self.handlers.dispatch_or_return(command, &self.ctx).await {
             if let Some(session) = session {
@@ -211,16 +229,18 @@ impl Actor for CommandRouter {
                         }
                     }
                 }
-                command = self.commands.recv_async() => match command {
-                    Ok(Command::DestroySession(session)) if self.ctx.sessions.exists(session) => {
-                        Self::trace_dispatch(&Command::DestroySession(session));
-                        self.start_close(session, &mut closing, &mut tasks);
+                command = self.commands.recv_async() => {
+                    let Ok(command) = command else { return };
+                    match command.unscoped() {
+                        Command::DestroySession(session) if self.ctx.sessions.exists(*session) => {
+                            Self::trace_dispatch(&command);
+                            self.start_close(*session, &mut closing, &mut tasks);
+                        }
+                        Command::Handshake { .. } if shutting_down => {
+                            self.reject(&command, SessionId::DEFAULT, CoreError::channel_closed("Session admission")).await;
+                        }
+                        _ => self.route(command).await,
                     }
-                    Ok(command @ Command::Handshake { .. }) if shutting_down => {
-                        self.reject(&command, SessionId::DEFAULT, CoreError::channel_closed("Session admission")).await;
-                    }
-                    Ok(command) => self.route(command).await,
-                    Err(_) => return,
                 },
             }
         }

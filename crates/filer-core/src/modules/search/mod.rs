@@ -49,6 +49,7 @@ impl Module for SearchModule {
                             send_or_warn(
                                 &tx,
                                 SearchCommand::Search {
+                                    view: ctx.view.unwrap_or_default(),
                                     query,
                                     root,
                                     event_mode: SearchEventMode::Location,
@@ -65,11 +66,17 @@ impl Module for SearchModule {
         });
 
         let tx = search_tx.clone();
-        handlers.on_builtin("search.cancel", move |cmd, _ctx| {
+        handlers.on_builtin("search.cancel", move |cmd, ctx| {
             if let Command::CancelSearch { session } = cmd {
-                send_or_warn(&tx, SearchCommand::Cancel(session), "search.cancel");
+                send_or_warn(
+                    &tx,
+                    SearchCommand::Cancel(session, ctx.view),
+                    "search.cancel",
+                );
             }
         });
+
+        handlers.on_view_read_cleanup("searcher", search_tx.clone(), SearchCommand::CloseView);
 
         handlers.on_cleanup("searcher", search_tx.clone(), SearchCommand::Close);
 

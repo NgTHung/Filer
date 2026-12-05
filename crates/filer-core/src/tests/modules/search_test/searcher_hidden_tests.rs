@@ -21,6 +21,7 @@ mod searcher_hidden_tests {
         let query = SearchQuery::parse("type:file").unwrap();
         cmd_tx
             .send(SearchCommand::Search {
+                view: Default::default(),
                 query,
                 root: LocationRef::local("/root"),
                 event_mode: SearchEventMode::Location,
@@ -63,6 +64,7 @@ mod searcher_hidden_tests {
         let query = SearchQuery::parse("type:file").unwrap();
         cmd_tx
             .send(SearchCommand::Search {
+                view: Default::default(),
                 query,
                 root: LocationRef::local("/root"),
                 event_mode: SearchEventMode::Location,
@@ -111,6 +113,7 @@ mod searcher_hidden_tests {
         let query = SearchQuery::parse("hidden:yes").unwrap();
         cmd_tx
             .send(SearchCommand::Search {
+                view: Default::default(),
                 query,
                 root: LocationRef::local("/root"),
                 event_mode: SearchEventMode::Location,

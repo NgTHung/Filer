@@ -26,6 +26,7 @@ Every public command that names a file uses `LocationRef`. The dispatch key rout
 | Preview | `LoadPreview`, `CancelPreview` | `preview.load`, `preview.cancel` |
 | Metadata | `LoadMetadata`, `LoadExtendedMetadata` | `metadata.load`, `metadata.extended` |
 | Watch | `Watch`, `Unwatch`, `UnwatchSession` | `watch`, `watch.remove`, `watch.session_remove` |
+| View | `CloseView` | `view.close` |
 | Write | `Copy`, `Move`, `Delete`, `Rename`, `CreateFolder`, `CreateFile`, `CancelOperation` | `ops.*` |
 | Queue | `InspectOperationQueue`, `ResolveOperationQueue` | `ops.inspect`, `ops.resolve` |
 
@@ -39,17 +40,29 @@ File operations use the operating system permissions of the user running Core. U
 
 `WireCommand` is the serde form of every built-in command. JSON uses an internal `type` tag with snake_case labels such as `navigate` and `ops_copy`. Convert with `Command::from(wire)` and `WireCommand::try_from(command)`. An unknown tag fails deserialization instead of reaching a handler.
 
+To address a view, wrap the built-in command in an `in_view` object with a numeric `view` and a nested `command`.
+
 `Command::Extension` has no wire form, because its `Arc<dyn Any>` payload exists only in process. Converting it returns `WireCommandConversionError`. `WireCommand` carries no version envelope, so both sides of a transport must build from the same revision.
 
 ## Request and operation ids
 
-A `RequestId` ties a result to the user action that caused it. Navigation-driven scans, refresh, search, preview, metadata, and extended metadata echo the id on their events. When an older request finishes after a newer one in the same session, core drops the older result, so a slow folder never overwrites the folder the user moved to.
+A `RequestId` ties a result to the user action that caused it. Navigation-driven scans, refresh, search, preview, metadata, extended metadata, and Git status echo the request ID on their events.
 
 An `OperationId` does the same for file operations. Copy, move, delete, rename, create file, and create folder echo it on progress, completion, and operation-scoped errors.
 
 Allocate ids with `RequestId::new()`, `OperationId::new()`, `FilerCore::next_request_id()`, or `FilerCore::next_operation_id()`. `RequestId::DEFAULT` and `OperationId::DEFAULT` share one value across callers, so results that use them cannot be told apart.
 
-Cancel work by family. `CancelSearch`, `CancelScan`, and `CancelPreview` cancel the active task for a session. `CancelOperation` cancels only the matching session and operation pair. `DestroySession` runs every module's cleanup hook for the session.
+### Read views
+
+Give each view its own `ViewId` so one Session can load several results at once. Pass it with `command.in_view(ViewId(1))` and reuse it for commands that update that view. Unscoped reads use `ViewId::DEFAULT` (0). Navigation history and pipeline settings belong to the view. `CurrentNavigateState.state.view` identifies the view a snapshot describes.
+
+Within a view, navigation, manual refresh, and initial scans replace the pending listing. Searches, previews, and `git.status` each replace pending requests of their own kind. Requests with a valid directory cursor run independently. Unscoped metadata requests also run independently. For an inspector that follows the cursor, scope `LoadMetadata` or `LoadExtendedMetadata` with `in_view` so each load replaces the prior load of the same kind in that view.
+
+Use a fresh `RequestId` for every command that takes one. Compare results with the request expected for that view, because a result may already be queued when Core processes its replacement. If a directory page carries `refresh_of`, compare that field with the foreground navigation request the view is displaying. Use the page's `view` to route it, and keep the foreground request ID for matching subsequent watch refreshes.
+
+`CancelSearch`, `CancelScan`, and `CancelPreview` stop work in their command family across the Session. Wrap the cancel command with `in_view` to stop work for a specific view. The preview family includes basic and extended metadata. `DestroySession` stops reads across the Session and waits for accepted operations to settle. Use `CancelOperation` with the matching Session and operation ID to cancel a mutation.
+
+Send `CloseView` when a view goes away. A matching `ViewClosed` confirms that Core released its navigation state and signalled cancellation of its pending reads. You can reuse the same `ViewId` for a fresh view. Release any `Watch` subscription the view owns with `Unwatch`.
 
 ## Locations
 
@@ -116,7 +129,7 @@ Writes invalidate what they can change:
 - Move invalidates the source and destination parents.
 - Directory move, delete, and rename also invalidate the old subtree.
 
-Watcher refresh takes the same path as manual refresh. In `FilerCore::with_defaults()`, a change under a watched root emits `FsChanged`, invalidates that root, and refreshes every session displaying it.
+In `FilerCore::with_defaults()`, a change under a watched root emits `FsChanged` and schedules a refresh for each navigation view displaying the root. The refresh waits for the view's foreground listing to finish before invalidating the cache and loading a replacement page. Core assigns the refresh its own request ID and sets `refresh_of` to the foreground navigation request.
 
 ## Progress
 

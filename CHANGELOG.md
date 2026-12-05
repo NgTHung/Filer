@@ -8,6 +8,8 @@ Versions follow the project milestone. Crate versions can lag behind it; check e
 
 Replace the unit `Command::Handshake` with `Command::Handshake { request }` and send a fresh `RequestId` for each session you open. The `handshake` wire payload requires the same `request` field. Bind the session from the `Event::SessionCreated { session, request }` that echoes your request ID.
 
+Directory page events carry `view` and `refresh_of`. When constructing a page for a single-view client, use `ViewId::DEFAULT` and set `refresh_of` to `None` for a foreground request. Handle `Event::ViewClosed` when matching every event variant. Direct read actor commands take the view as an argument or a field. [Core API reference](docs/core-api.md#read-views)
+
 ## 0.3.0, Core contract stabilization (2026-08-31)
 
 This milestone made `LocationRef` the only way to address a file in `filer-core` and removed every compatibility surface from the Location migration.

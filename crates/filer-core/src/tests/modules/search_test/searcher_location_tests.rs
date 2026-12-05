@@ -18,6 +18,7 @@ mod searcher_location_tests {
         let request = RequestId::new();
         cmd_tx
             .send(SearchCommand::Search {
+                view: Default::default(),
                 query: SearchQuery::parse("found").unwrap(),
                 root: LocationRef::local("/root"),
                 event_mode: SearchEventMode::Location,
@@ -50,6 +51,7 @@ mod searcher_location_tests {
         let session = SessionId::new();
         cmd_tx
             .send(SearchCommand::Search {
+                view: Default::default(),
                 query: SearchQuery::parse("found").unwrap(),
                 root: LocationRef::descriptor_only(LocationDescriptor::local("/root")),
                 event_mode: SearchEventMode::Location,
@@ -74,6 +76,7 @@ mod searcher_location_tests {
         let missing_id = LocationId(999);
         cmd_tx
             .send(SearchCommand::Search {
+                view: Default::default(),
                 query: SearchQuery::parse("found").unwrap(),
                 root: LocationRef::id_only(missing_id),
                 event_mode: SearchEventMode::Location,
@@ -109,6 +112,7 @@ mod searcher_location_tests {
         let descriptor = LocationDescriptor::local("/root.zip").archive_member("inside");
         cmd_tx
             .send(SearchCommand::Search {
+                view: Default::default(),
                 query: SearchQuery::parse("found").unwrap(),
                 root: LocationRef::descriptor_only(descriptor),
                 event_mode: SearchEventMode::Location,
@@ -142,6 +146,7 @@ mod searcher_location_tests {
         let descriptor = LocationDescriptor::provider_profile("sftp", "work", "/remote");
         cmd_tx
             .send(SearchCommand::Search {
+                view: Default::default(),
                 query: SearchQuery::parse("found").unwrap(),
                 root: LocationRef::descriptor_only(descriptor),
                 event_mode: SearchEventMode::Location,

@@ -229,6 +229,15 @@ fn built_in_commands() -> Vec<(WireCommand, &'static str, &'static str)> {
             "destroy_session",
             "session.destroy",
         ),
+        (
+            WireCommand::CloseView {
+                session,
+                view: crate::ViewId(3),
+                request,
+            },
+            "close_view",
+            "view.close",
+        ),
     ]
 }
 
@@ -428,4 +437,27 @@ fn runtime_extension_conversion_returns_typed_error() {
             key: "git.status".to_string(),
         })
     );
+}
+
+#[test]
+fn view_scoped_wire_command_keeps_its_dispatch_and_correlation() {
+    let session = SessionId(11);
+    let request = RequestId(22);
+    let wire = WireCommand::InView {
+        view: crate::ViewId(3),
+        command: Box::new(WireCommand::Navigate {
+            location: location("/root"),
+            session,
+            request,
+        }),
+    };
+    let json = serde_json::to_value(&wire).unwrap();
+    assert_eq!(json["type"], "in_view");
+    assert_eq!(json["view"], 3);
+    let decoded: WireCommand = serde_json::from_value(json).unwrap();
+    let runtime = Command::from(decoded);
+    assert_eq!(runtime.key(), "navigate");
+    assert_eq!(runtime.session_id(), Some(session));
+    assert_eq!(runtime.request_id(), Some(request));
+    assert_eq!(WireCommand::try_from(runtime).unwrap(), wire);
 }

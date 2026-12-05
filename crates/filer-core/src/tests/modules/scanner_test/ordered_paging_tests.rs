@@ -72,6 +72,7 @@ fn request_page(
 ) {
     cmd_tx
         .send(ScanCommand::ScanLocation {
+            view: Default::default(),
             location: location_ref(PathBuf::from(path)),
             session,
             pipeline,

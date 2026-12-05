@@ -65,6 +65,8 @@ pub fn page(request: RequestId, entries: &[NodeEntry], page: DirectoryPageState)
         page,
         session: SessionId::new(),
         request,
+        view: filer_core::ViewId::DEFAULT,
+        refresh_of: None,
     }
 }
 

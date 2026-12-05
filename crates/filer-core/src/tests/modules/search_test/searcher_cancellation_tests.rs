@@ -99,6 +99,7 @@ mod searcher_cancellation_tests {
         let query = SearchQuery::parse("file").unwrap();
         cmd_tx
             .send(SearchCommand::Search {
+                view: Default::default(),
                 query,
                 root: LocationRef::local("/root"),
                 event_mode: SearchEventMode::Location,
@@ -108,7 +109,7 @@ mod searcher_cancellation_tests {
             .unwrap();
 
         // Immediately cancel
-        cmd_tx.send(SearchCommand::Cancel(session)).unwrap();
+        cmd_tx.send(SearchCommand::Cancel(session, None)).unwrap();
 
         // Collect events for a short window
         let events = collect_events_for(&evt_rx, Duration::from_millis(500)).await;
@@ -162,6 +163,7 @@ mod searcher_cancellation_tests {
         let session = SessionId::new();
         cmd_tx
             .send(SearchCommand::Search {
+                view: Default::default(),
                 query: SearchQuery::parse("file").unwrap(),
                 root: LocationRef::local("/root"),
                 event_mode: SearchEventMode::Location,
@@ -169,7 +171,7 @@ mod searcher_cancellation_tests {
                 request: RequestId::new(),
             })
             .unwrap();
-        cmd_tx.send(SearchCommand::Cancel(session)).unwrap();
+        cmd_tx.send(SearchCommand::Cancel(session, None)).unwrap();
 
         let events = collect_events_for(&evt_rx, Duration::from_millis(500)).await;
         let total_matches: usize = events
@@ -216,6 +218,7 @@ mod searcher_cancellation_tests {
 
         cmd_tx
             .send(SearchCommand::Search {
+                view: Default::default(),
                 query: SearchQuery::parse("stale").unwrap(),
                 root: LocationRef::local("/stale"),
                 event_mode: SearchEventMode::Location,
@@ -226,6 +229,7 @@ mod searcher_cancellation_tests {
         tokio::task::yield_now().await;
         cmd_tx
             .send(SearchCommand::Search {
+                view: Default::default(),
                 query: SearchQuery::parse("fresh").unwrap(),
                 root: LocationRef::local("/fresh"),
                 event_mode: SearchEventMode::Location,
@@ -234,7 +238,7 @@ mod searcher_cancellation_tests {
             })
             .unwrap();
         tokio::time::sleep(Duration::from_millis(40)).await;
-        cmd_tx.send(SearchCommand::Cancel(session)).unwrap();
+        cmd_tx.send(SearchCommand::Cancel(session, None)).unwrap();
 
         let events = collect_events_for(&evt_rx, Duration::from_millis(180)).await;
         assert!(
@@ -272,6 +276,7 @@ mod searcher_cancellation_tests {
 
         cmd_tx
             .send(SearchCommand::Search {
+                view: Default::default(),
                 query: SearchQuery::parse("stale").unwrap(),
                 root: LocationRef::local("/stale"),
                 event_mode: SearchEventMode::Location,
@@ -282,6 +287,7 @@ mod searcher_cancellation_tests {
         tokio::task::yield_now().await;
         cmd_tx
             .send(SearchCommand::Search {
+                view: Default::default(),
                 query: SearchQuery::parse("fresh").unwrap(),
                 root: LocationRef::local("/fresh"),
                 event_mode: SearchEventMode::Location,
@@ -290,7 +296,7 @@ mod searcher_cancellation_tests {
             })
             .unwrap();
         tokio::time::sleep(Duration::from_millis(40)).await;
-        cmd_tx.send(SearchCommand::Cancel(session)).unwrap();
+        cmd_tx.send(SearchCommand::Cancel(session, None)).unwrap();
 
         let events = collect_events_for(&evt_rx, Duration::from_millis(180)).await;
         assert!(
@@ -326,6 +332,7 @@ mod searcher_cancellation_tests {
 
         cmd_tx
             .send(SearchCommand::Search {
+                view: Default::default(),
                 query: query1,
                 root: LocationRef::local("/root"),
                 event_mode: SearchEventMode::Location,
@@ -333,9 +340,10 @@ mod searcher_cancellation_tests {
                 request: crate::model::request::RequestId::new(),
             })
             .unwrap();
-        cmd_tx.send(SearchCommand::Cancel(session1)).unwrap();
+        cmd_tx.send(SearchCommand::Cancel(session1, None)).unwrap();
         cmd_tx
             .send(SearchCommand::Search {
+                view: Default::default(),
                 query: query2,
                 root: LocationRef::local("/root"),
                 event_mode: SearchEventMode::Location,
@@ -370,6 +378,7 @@ mod searcher_cancellation_tests {
 
         cmd_tx
             .send(SearchCommand::Search {
+                view: Default::default(),
                 query: SearchQuery::parse("target").unwrap(),
                 root: location.clone(),
                 event_mode: SearchEventMode::Location,
@@ -377,9 +386,10 @@ mod searcher_cancellation_tests {
                 request: RequestId::new(),
             })
             .unwrap();
-        cmd_tx.send(SearchCommand::Cancel(session1)).unwrap();
+        cmd_tx.send(SearchCommand::Cancel(session1, None)).unwrap();
         cmd_tx
             .send(SearchCommand::Search {
+                view: Default::default(),
                 query: SearchQuery::parse("target").unwrap(),
                 root: location,
                 event_mode: SearchEventMode::Location,
@@ -414,6 +424,7 @@ mod searcher_cancellation_tests {
 
         cmd_tx
             .send(SearchCommand::Search {
+                view: Default::default(),
                 query: SearchQuery::parse("target").unwrap(),
                 root: LocationRef::local("/root"),
                 event_mode: SearchEventMode::Location,
@@ -424,6 +435,7 @@ mod searcher_cancellation_tests {
         tokio::task::yield_now().await;
         cmd_tx
             .send(SearchCommand::Search {
+                view: Default::default(),
                 query: SearchQuery::parse("target").unwrap(),
                 root: LocationRef::local("/root"),
                 event_mode: SearchEventMode::Location,
@@ -476,6 +488,7 @@ mod searcher_cancellation_tests {
 
         cmd_tx
             .send(SearchCommand::Search {
+                view: Default::default(),
                 query: SearchQuery::parse("target").unwrap(),
                 root: location.clone(),
                 event_mode: SearchEventMode::Location,
@@ -486,6 +499,7 @@ mod searcher_cancellation_tests {
         tokio::task::yield_now().await;
         cmd_tx
             .send(SearchCommand::Search {
+                view: Default::default(),
                 query: SearchQuery::parse("target").unwrap(),
                 root: location,
                 event_mode: SearchEventMode::Location,

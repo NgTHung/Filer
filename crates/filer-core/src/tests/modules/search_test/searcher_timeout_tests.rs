@@ -16,6 +16,7 @@ mod searcher_timeout_tests {
         let request = RequestId::new();
         cmd_tx
             .send(SearchCommand::Search {
+                view: Default::default(),
                 query: SearchQuery::parse("a").unwrap(),
                 root: LocationRef::local("/slow"),
                 event_mode: SearchEventMode::Location,

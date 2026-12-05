@@ -1,15 +1,14 @@
 use flume::Receiver;
-use rapidhash::fast::RandomState;
 use std::sync::Arc;
 
-use crate::actors::cancel::CancelMap;
+use crate::actors::read_slots::{ReadKind, ReadSlots};
 use crate::actors::{Actor, WorkTracker};
 use crate::api::event_sink::EventSink;
 use crate::api::events::Event;
-use crate::model::directory::DirectoryLoadOptions;
+use crate::model::directory::{DirectoryLoadMode, DirectoryLoadOptions};
 use crate::model::location::{LocationRef, LocationRoute};
 use crate::model::registry::NodeRegistry;
-use crate::model::request::RequestId;
+use crate::model::request::{RequestId, ViewId};
 use crate::model::session::SessionId;
 use crate::pipeline::PipelineConfig;
 use crate::services::dir_cache::SharedDirCache;
@@ -26,7 +25,10 @@ use super::paging::PagingSessions;
 pub enum ScanCommand {
     #[doc(hidden)]
     Close(SessionId, crate::api::module::CloseAck),
+    #[doc(hidden)]
+    CloseView((SessionId, ViewId), crate::api::module::CloseAck),
     ScanLocation {
+        view: ViewId,
         location: LocationRef,
         session: SessionId,
         pipeline: PipelineConfig,
@@ -34,13 +36,22 @@ pub enum ScanCommand {
         request: RequestId,
     },
     RefreshLocation {
+        view: ViewId,
         location: LocationRef,
         session: SessionId,
         pipeline: PipelineConfig,
         load: DirectoryLoadOptions,
         request: RequestId,
     },
-    Cancel(SessionId),
+    #[doc(hidden)]
+    WatchRefresh {
+        refresh_of: RequestId,
+        location: LocationRef,
+        session: SessionId,
+        view: ViewId,
+        pipeline: PipelineConfig,
+    },
+    Cancel(SessionId, Option<ViewId>),
     Shutdown,
 }
 
@@ -50,8 +61,7 @@ pub struct Scanner {
     events_sender: EventSink,
     provider: Arc<dyn FsProvider>,
     registry: NodeRegistry,
-    active_scans: CancelMap,
-    latest_scans: Arc<scc::HashMap<SessionId, RequestId, RandomState>>,
+    reads: ReadSlots,
     cache: Option<SharedDirCache>,
     paging: PagingSessions,
     work: WorkTracker,
@@ -69,8 +79,7 @@ impl Scanner {
             events_sender: events.into(),
             provider,
             registry,
-            active_scans: CancelMap::new(),
-            latest_scans: Arc::new(scc::HashMap::with_hasher(RandomState::new())),
+            reads: ReadSlots::default(),
             cache: None,
             paging: PagingSessions::new(),
             work: WorkTracker::new(),
@@ -89,8 +98,7 @@ impl Scanner {
             events_sender: events.into(),
             provider,
             registry,
-            active_scans: CancelMap::new(),
-            latest_scans: Arc::new(scc::HashMap::with_hasher(RandomState::new())),
+            reads: ReadSlots::default(),
             cache: Some(cache),
             paging: PagingSessions::new(),
             work: WorkTracker::new(),
@@ -102,59 +110,15 @@ impl Scanner {
         self
     }
 
-    fn dispatch_scan_with_location(
-        &self,
-        target: ScanTarget,
-        session: SessionId,
-        pipeline_config: PipelineConfig,
-        load_options: DirectoryLoadOptions,
-        invalidate_cache: bool,
-        request: RequestId,
-    ) {
-        let provider = self.provider.clone();
-        let events = self.events_sender.clone();
-        let active_scans = self.active_scans.clone();
-        let latest_scans = self.latest_scans.clone();
-        let cache = self.cache.clone();
-        let paging = self.paging.clone();
-        let work = self.work.clone();
-
-        let _ = self.latest_scans.remove_sync(&session);
-        let _ = self.latest_scans.insert_sync(session, request);
-        let cancel = active_scans.arm(session);
-        work.spawn_read(session, cancel.clone(), async move {
-            scan_directory(
-                ScanResources {
-                    provider: &provider,
-                    cancel: &cancel,
-                    cache: cache.as_ref(),
-                    paging: &paging,
-                },
-                ScanEvents {
-                    events: &events,
-                    latest_scans: &latest_scans,
-                    session,
-                    request,
-                },
-                target,
-                pipeline_config,
-                load_options,
-                invalidate_cache,
-            )
-            .await;
-            active_scans.remove_if_current(session, &cancel).await;
-        });
-    }
-
-    async fn dispatch_location_scan(
-        &self,
-        location_ref: LocationRef,
-        session: SessionId,
-        pipeline_config: PipelineConfig,
-        load_options: DirectoryLoadOptions,
-        invalidate_cache: bool,
-        request: RequestId,
-    ) {
+    async fn dispatch(&self, scan: ScanRequest, mode: ScanMode) {
+        let ScanRequest {
+            location: location_ref,
+            session,
+            view,
+            pipeline,
+            load,
+            request,
+        } = scan;
         if !self.work.accepts_new_work(session) {
             return;
         }
@@ -171,131 +135,205 @@ impl Scanner {
             }
         };
         let route = location.route();
-        let path = match &route {
-            LocationRoute::DirectPath { path } => path.clone(),
-            LocationRoute::Segmented { .. } => {
-                self.dispatch_segmented_location_scan(
-                    location,
-                    session,
-                    pipeline_config,
-                    load_options,
-                    invalidate_cache,
-                    request,
-                );
-                return;
-            }
-            LocationRoute::UnsupportedProvider { .. } => {
-                let error = match route.require_direct_path() {
-                    Ok(_) => return,
-                    Err(error) => error,
-                };
+        if matches!(route, LocationRoute::UnsupportedProvider { .. }) {
+            if let Err(error) = route.require_direct_path() {
                 send_or_warn_async(
                     &self.events_sender,
                     Event::from_request_error(error, session, request),
                     "scan route",
                 )
                 .await;
-                return;
+            }
+            return;
+        }
+
+        let refresh_of = match mode {
+            ScanMode::WatchRefresh(origin) => Some(origin),
+            _ => None,
+        };
+        let kind = match (mode, &load.mode) {
+            (ScanMode::WatchRefresh(_), _) => ReadKind::WatchRefresh,
+            (
+                _,
+                DirectoryLoadMode::Page {
+                    cursor: Some(_), ..
+                },
+            ) => ReadKind::independent(),
+            _ => {
+                self.reads
+                    .cancel_kind(session, view, ReadKind::WatchRefresh);
+                ReadKind::Primary
             }
         };
-        self.dispatch_scan_with_location(
-            ScanTarget {
-                path,
-                parent_location: LocationRef::from(&location),
-                parent_location_id: Some(location.id()),
-            },
-            session,
-            pipeline_config,
-            load_options,
-            invalidate_cache,
-            request,
-        );
-    }
-
-    fn dispatch_segmented_location_scan(
-        &self,
-        location: crate::Location,
-        session: SessionId,
-        pipeline_config: PipelineConfig,
-        load_options: DirectoryLoadOptions,
-        _invalidate_cache: bool,
-        request: RequestId,
-    ) {
+        let slot = self.reads.arm(session, view, kind);
+        let foreground = (kind == ReadKind::WatchRefresh)
+            .then(|| self.reads.after_primary(session, view))
+            .flatten();
         let provider = self.provider.clone();
         let events = self.events_sender.clone();
-        let active_scans = self.active_scans.clone();
-        let latest_scans = self.latest_scans.clone();
-        let descriptor = location.descriptor().clone();
-        let parent = LocationRef::from(&location);
-        let work = self.work.clone();
-
-        let _ = self.latest_scans.remove_sync(&session);
-        let _ = self.latest_scans.insert_sync(session, request);
-        let cancel = active_scans.arm(session);
-        work.spawn_read(session, cancel.clone(), async move {
-            scan_segmented_location(
-                &provider,
-                ScanEvents {
+        let cache = self.cache.clone();
+        let paging = self.paging.clone();
+        self.work
+            .spawn_read(session, slot.cancel.clone(), async move {
+                if let Some(foreground) = foreground {
+                    tokio::select! {
+                        biased;
+                        _ = slot.cancel.cancelled() => return,
+                        _ = foreground => {}
+                    }
+                }
+                if refresh_of.is_some() && !slot.is_current() {
+                    return;
+                }
+                let scan_events = ScanEvents {
                     events: &events,
-                    latest_scans: &latest_scans,
+                    slot: &slot,
                     session,
                     request,
-                },
-                descriptor,
-                parent,
-                pipeline_config,
-                load_options,
-                &cancel,
-            )
-            .await;
-            active_scans.remove_if_current(session, &cancel).await;
-        });
+                    view,
+                    refresh_of,
+                };
+                let parent_location = LocationRef::from(&location);
+                match route {
+                    LocationRoute::DirectPath { path } => {
+                        scan_directory(
+                            ScanResources {
+                                provider: &provider,
+                                cache: cache.as_ref(),
+                                paging: &paging,
+                            },
+                            scan_events,
+                            ScanTarget {
+                                path,
+                                parent_location,
+                                parent_location_id: Some(location.id()),
+                            },
+                            pipeline,
+                            load,
+                            mode != ScanMode::Scan,
+                        )
+                        .await;
+                    }
+                    LocationRoute::Segmented { .. } => {
+                        scan_segmented_location(
+                            &provider,
+                            scan_events,
+                            location.descriptor().clone(),
+                            parent_location,
+                            pipeline,
+                            load,
+                            &slot.cancel,
+                        )
+                        .await;
+                    }
+                    LocationRoute::UnsupportedProvider { .. } => {}
+                }
+            });
     }
 
-    fn cancel_scan(&self, session: SessionId) {
-        self.active_scans.cancel(session);
-        self.paging.clear_session(session);
+    fn cancel_scan(&self, session: SessionId, view: Option<ViewId>) {
+        self.reads.cancel(session, view);
+        if view.is_none() {
+            self.paging.clear_session(session);
+        }
     }
+}
+
+struct ScanRequest {
+    location: LocationRef,
+    session: SessionId,
+    view: ViewId,
+    pipeline: PipelineConfig,
+    load: DirectoryLoadOptions,
+    request: RequestId,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ScanMode {
+    Scan,
+    Refresh,
+    WatchRefresh(RequestId),
 }
 
 impl Actor for Scanner {
     async fn run(self) {
-        loop {
-            match self.commands.recv_async().await {
-                Ok(ScanCommand::ScanLocation {
+        while let Ok(command) = self.commands.recv_async().await {
+            match command {
+                ScanCommand::ScanLocation {
+                    view,
                     location,
                     session,
                     pipeline,
                     load,
                     request,
-                }) => {
-                    self.dispatch_location_scan(location, session, pipeline, load, false, request)
-                        .await;
+                } => {
+                    self.dispatch(
+                        ScanRequest {
+                            location,
+                            session,
+                            view,
+                            pipeline,
+                            load,
+                            request,
+                        },
+                        ScanMode::Scan,
+                    )
+                    .await;
                 }
-                Ok(ScanCommand::RefreshLocation {
+                ScanCommand::RefreshLocation {
+                    view,
                     location,
                     session,
                     pipeline,
                     load,
                     request,
-                }) => {
-                    self.dispatch_location_scan(location, session, pipeline, load, true, request)
-                        .await;
+                } => {
+                    self.dispatch(
+                        ScanRequest {
+                            location,
+                            session,
+                            view,
+                            pipeline,
+                            load,
+                            request,
+                        },
+                        ScanMode::Refresh,
+                    )
+                    .await;
                 }
-                Ok(ScanCommand::Close(session, done)) => {
-                    self.cancel_scan(session);
-                    self.latest_scans.remove_sync(&session);
+                ScanCommand::WatchRefresh {
+                    refresh_of,
+                    location,
+                    session,
+                    view,
+                    pipeline,
+                } => {
+                    self.dispatch(
+                        ScanRequest {
+                            location,
+                            session,
+                            view,
+                            pipeline,
+                            load: DirectoryLoadOptions::default(),
+                            request: RequestId::new(),
+                        },
+                        ScanMode::WatchRefresh(refresh_of),
+                    )
+                    .await;
+                }
+                ScanCommand::CloseView((session, view), done) => {
+                    self.reads.close_view(session, view);
+                    send_or_warn(&done, Ok(()), "scanner view cleanup");
+                }
+                ScanCommand::Close(session, done) => {
+                    self.cancel_scan(session, None);
                     send_or_warn(&done, Ok(()), "scanner Session cleanup");
                 }
-                Ok(ScanCommand::Cancel(session)) => {
-                    self.cancel_scan(session);
-                }
-                Err(_) | Ok(ScanCommand::Shutdown) => {
-                    self.active_scans.cancel_all().await;
-                    break;
-                }
+                ScanCommand::Cancel(session, view) => self.cancel_scan(session, view),
+                ScanCommand::Shutdown => break,
             }
         }
+        self.reads.cancel_all();
     }
 
     fn name(&self) -> &'static str {

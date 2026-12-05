@@ -10,6 +10,7 @@ mod scanner_command_tests {
         let session = session::SessionId::new();
         let location = LocationRef::local("/test");
         let cmd = ScanCommand::ScanLocation {
+            view: Default::default(),
             location: location.clone(),
             pipeline: crate::pipeline::PipelineConfig {
                 sort: None,
@@ -51,6 +52,7 @@ mod scanner_command_tests {
     fn test_scan_command_debug() {
         let session = session::SessionId::new();
         let cmd = ScanCommand::ScanLocation {
+            view: Default::default(),
             location: LocationRef::local("/test/path"),
             pipeline: crate::pipeline::PipelineConfig {
                 sort: None,
@@ -73,6 +75,7 @@ mod scanner_command_tests {
         let location =
             LocationRef::local("/test/refresh");
         let cmd = ScanCommand::RefreshLocation {
+            view: Default::default(),
             location: location.clone(),
             pipeline: crate::pipeline::PipelineConfig {
                 sort: None,
@@ -100,7 +103,7 @@ mod scanner_command_tests {
     #[test]
     fn test_cancel_command() {
         let session = session::SessionId::new();
-        let cmd = ScanCommand::Cancel(session);
+        let cmd = ScanCommand::Cancel(session, None);
         let _cloned = cmd.clone();
         let debug_str = format!("{:?}", cmd);
         assert!(debug_str.contains("Cancel"));

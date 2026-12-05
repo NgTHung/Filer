@@ -28,6 +28,7 @@
         let session = SessionId::new();
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: location_ref(PathBuf::from("/tmp/filter-empty-continue")),
                 session,
                 pipeline: pipeline.clone(),
@@ -66,6 +67,7 @@
         let request = RequestId::new();
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: location_ref(PathBuf::from("/tmp/filter-cancel")),
                 session,
                 pipeline: PipelineConfig::default()
@@ -75,7 +77,7 @@
             })
             .unwrap();
         tokio::time::sleep(Duration::from_millis(25)).await;
-        cmd_tx.send(ScanCommand::Cancel(session)).unwrap();
+        cmd_tx.send(ScanCommand::Cancel(session, None)).unwrap();
 
         let events = collect_for_duration(&evt_rx, Duration::from_millis(250)).await;
         assert!(events.iter().any(|event| {
@@ -124,6 +126,7 @@
         let session = SessionId::new();
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: location_ref(PathBuf::from("/tmp/filter-mutation")),
                 session,
                 pipeline: pipeline.clone(),
@@ -139,6 +142,7 @@
 
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: location_ref(PathBuf::from("/tmp/filter-mutation")),
                 session,
                 pipeline,
@@ -175,6 +179,7 @@
         let first_session = SessionId::new();
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: location_ref(PathBuf::from("/tmp/filter-mismatch")),
                 session: first_session,
                 pipeline: first_pipeline,
@@ -189,6 +194,7 @@
         let request = RequestId::new();
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: location_ref(PathBuf::from("/tmp/filter-mismatch")),
                 session: second_session,
                 pipeline: PipelineConfig::default()
@@ -230,6 +236,7 @@
         let snapshot_session = SessionId::new();
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: location_ref(PathBuf::from("/tmp/filter-cache")),
                 session: snapshot_session,
                 pipeline: default_pipeline(),
@@ -242,6 +249,7 @@
         let filter_session = SessionId::new();
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: location_ref(PathBuf::from("/tmp/filter-cache")),
                 session: filter_session,
                 pipeline: PipelineConfig::default()
@@ -277,6 +285,7 @@
         let session = SessionId::new();
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: LocationRef::local("/tmp/location-filter-page"),
                 session,
                 pipeline: PipelineConfig::default()
@@ -317,6 +326,7 @@
         let session = SessionId::new();
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: location.clone(),
                 session,
                 pipeline: pipeline.clone(),
@@ -338,6 +348,7 @@
 
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location,
                 session,
                 pipeline,
@@ -386,6 +397,7 @@
         let first_session = SessionId::new();
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: location.clone(),
                 session: first_session,
                 pipeline: PipelineConfig::default()
@@ -401,6 +413,7 @@
         let request = RequestId::new();
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location,
                 session: second_session,
                 pipeline: PipelineConfig::default()
@@ -439,6 +452,7 @@
         let request = RequestId::new();
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: LocationRef::local("/tmp/location-scan"),
                 session,
                 pipeline: default_pipeline(),
@@ -478,6 +492,7 @@
 
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: location_ref(path.clone()),
                 session: s1,
                 pipeline: default_pipeline(),
@@ -489,6 +504,7 @@
 
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: location_ref(path.clone()),
                 session: s2,
                 pipeline: default_pipeline(),
@@ -524,6 +540,7 @@
         let first_session = SessionId::new();
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: location_ref(path.clone()),
                 session: first_session,
                 pipeline: default_pipeline(),
@@ -539,6 +556,7 @@
         let second_session = SessionId::new();
         cmd_tx
             .send(ScanCommand::ScanLocation {
+                view: Default::default(),
                 location: location_ref(path),
                 session: second_session,
                 pipeline: default_pipeline(),

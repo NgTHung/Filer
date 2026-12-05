@@ -19,11 +19,15 @@ use rapidhash::RapidHashMap;
 use serde::{Deserialize, Serialize};
 
 use crate::model::location::{LocationId, LocationRef, LocationRoute};
+use crate::model::request::RequestId;
 use crate::pipeline::{Pipeline, PipelineConfig};
 
 /// Navigation state sent to clients after a state change.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NavState {
+    /// View whose navigation state changed.
+    #[serde(default)]
+    pub view: crate::ViewId,
     /// The current provider-aware location.
     #[serde(default)]
     pub current: Option<LocationRef>,
@@ -42,6 +46,7 @@ pub struct NavState {
 impl Default for NavState {
     fn default() -> Self {
         Self {
+            view: crate::ViewId::DEFAULT,
             current: None,
             can_back: false,
             can_forward: false,
@@ -67,6 +72,7 @@ impl NavigationEntry {
 /// Per-session navigation state.
 #[derive(Debug)]
 pub struct NavigatorState {
+    pub(crate) listing_request: Option<RequestId>,
     /// Current provider-aware location.
     pub current: Option<LocationRef>,
     /// Navigation history stores complete provider-aware locations.
@@ -92,6 +98,7 @@ impl NavigatorState {
         let mut history = VecDeque::new();
         history.reserve_exact(limit);
         Self {
+            listing_request: None,
             current: None,
             history,
             history_index: 0,
@@ -165,6 +172,7 @@ impl NavigatorState {
         let mut selected = self.selected.values().cloned().collect::<Vec<_>>();
         selected.sort_by_key(|location| location.identity().0);
         NavState {
+            view: crate::ViewId::DEFAULT,
             current: self.current.clone(),
             can_back: self.can_back(),
             can_forward: self.can_forward(),

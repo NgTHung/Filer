@@ -66,6 +66,7 @@ async fn test_scanner_processes_scan_command() {
 
     cmd_tx
         .send(ScanCommand::ScanLocation {
+            view: Default::default(),
             location: local_location("/test"),
             pipeline: PipelineConfig {
                 sort: None,
@@ -103,6 +104,7 @@ async fn test_scanner_handles_cancellation() {
 
     cmd_tx
         .send(ScanCommand::ScanLocation {
+            view: Default::default(),
             location: local_location("/test"),
             pipeline: PipelineConfig {
                 sort: Some(SortConfig {
@@ -117,7 +119,7 @@ async fn test_scanner_handles_cancellation() {
         })
         .unwrap();
 
-    cmd_tx.send(ScanCommand::Cancel(sess)).unwrap();
+    cmd_tx.send(ScanCommand::Cancel(sess, None)).unwrap();
 
     // Scanner should handle cancel gracefully (no crash)
     tokio::time::sleep(Duration::from_millis(100)).await;
@@ -142,6 +144,7 @@ async fn test_scanner_handles_multiple_scans() {
 
     cmd_tx
         .send(ScanCommand::ScanLocation {
+            view: Default::default(),
             location: local_location("/dir1"),
             pipeline: PipelineConfig {
                 sort: None,
@@ -156,6 +159,7 @@ async fn test_scanner_handles_multiple_scans() {
 
     cmd_tx
         .send(ScanCommand::ScanLocation {
+            view: Default::default(),
             location: local_location("/dir2"),
             pipeline: PipelineConfig {
                 sort: None,
@@ -192,6 +196,7 @@ async fn test_scanner_handles_provider_errors() {
 
     cmd_tx
         .send(ScanCommand::ScanLocation {
+            view: Default::default(),
             location: local_location("/nonexistent"),
             pipeline: PipelineConfig {
                 sort: None,
@@ -236,6 +241,7 @@ async fn test_scanner_depth_limiting() {
 
     cmd_tx
         .send(ScanCommand::ScanLocation {
+            view: Default::default(),
             location: local_location("/test"),
             pipeline: PipelineConfig {
                 sort: None,
@@ -271,6 +277,7 @@ async fn test_scanner_emits_progress_events() {
 
     cmd_tx
         .send(ScanCommand::ScanLocation {
+            view: Default::default(),
             location: local_location("/test"),
             pipeline: PipelineConfig {
                 sort: None,

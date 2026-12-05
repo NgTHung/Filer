@@ -4,7 +4,7 @@ use crate::model::location::LocationRef;
 use crate::model::node::{NodeEntry, NodeMeta};
 use crate::model::operation::{OperationId, OperationKind};
 use crate::model::progress::{ProgressScope, ProgressSnapshot};
-use crate::model::request::RequestId;
+use crate::model::request::{RequestId, ViewId};
 use crate::model::session::SessionId;
 use crate::modules::git_decorations::{FileDecoration, FileDecorationInvalidation};
 use crate::modules::navigation::navigator::NavState;
@@ -32,6 +32,10 @@ pub enum Event {
         page: DirectoryPageState,
         session: SessionId,
         request: RequestId,
+        /// View whose directory is being listed.
+        view: ViewId,
+        /// Foreground navigation request that a watch refresh updates.
+        refresh_of: Option<RequestId>,
     },
 
     /// Generic progress update for scan, operation, and future long-running tasks.
@@ -166,6 +170,13 @@ pub enum Event {
 
     /// The Session has settled accepted mutations and released its resources.
     SessionDestroyed(SessionId),
+
+    /// Core has released navigation state and signalled cancellation of the view's reads.
+    ViewClosed {
+        session: SessionId,
+        view: ViewId,
+        request: RequestId,
+    },
 
     CurrentNavigateState {
         session: SessionId,

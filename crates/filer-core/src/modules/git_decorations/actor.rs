@@ -5,7 +5,7 @@ use std::sync::Arc;
 use flume::{Receiver, Sender};
 use rapidhash::fast::RandomState;
 
-use crate::actors::cancel::CancelMap;
+use crate::actors::read_slots::{ReadKind, ReadSlot, ReadSlots};
 use crate::actors::{Actor, WorkTracker};
 use crate::api::event_sink::EventSink;
 use crate::api::events::Event;
@@ -13,7 +13,7 @@ use crate::errors::CoreError;
 use crate::model::fs_change::FsChangeKind;
 use crate::model::location::{LocationRef, LocationRoute};
 use crate::model::registry::NodeRegistry;
-use crate::model::request::RequestId;
+use crate::model::request::{RequestId, ViewId};
 use crate::model::session::SessionId;
 use crate::modules::git_decorations::backend::{GitRepository, GitStatusBackend, GitStatusResult};
 use crate::modules::git_decorations::{
@@ -27,15 +27,20 @@ use crate::vfs::watch::{FsChange, WatchHandle, WatchProvider};
 pub(crate) enum GitDecorationCommand {
     #[doc(hidden)]
     Close(SessionId, crate::api::module::CloseAck),
+    #[doc(hidden)]
+    CloseView((SessionId, ViewId), crate::api::module::CloseAck),
     Status {
         parent: LocationRef,
         visible: Vec<LocationRef>,
         session: SessionId,
+        view: ViewId,
         request: RequestId,
     },
 }
 
 struct WorkerResult {
+    view: ViewId,
+    slot: ReadSlot,
     session: SessionId,
     request: RequestId,
     targets: Vec<GitDecorationTarget>,
@@ -43,6 +48,7 @@ struct WorkerResult {
 }
 
 struct Subscription {
+    view: ViewId,
     request: RequestId,
     targets: Vec<GitDecorationTarget>,
     repository: GitRepository,
@@ -65,8 +71,7 @@ pub(crate) struct GitDecorationsActor {
     change_tx: Sender<FsChange>,
     results: Receiver<WorkerResult>,
     result_tx: Sender<WorkerResult>,
-    active: CancelMap,
-    latest: HashMap<SessionId, RequestId, RandomState>,
+    reads: ReadSlots,
     subscriptions: HashMap<SessionId, Subscription, RandomState>,
     watches: HashMap<PathBuf, WatchRegistration, RandomState>,
     work: WorkTracker,
@@ -92,8 +97,7 @@ impl GitDecorationsActor {
             change_tx,
             results,
             result_tx,
-            active: CancelMap::new(),
-            latest: HashMap::with_hasher(RandomState::new()),
+            reads: ReadSlots::default(),
             subscriptions: HashMap::with_hasher(RandomState::new()),
             watches: HashMap::with_hasher(RandomState::new()),
             work: WorkTracker::new(),
@@ -110,6 +114,7 @@ impl GitDecorationsActor {
         parent_ref: LocationRef,
         visible: Vec<LocationRef>,
         session: SessionId,
+        view: ViewId,
         request: RequestId,
     ) {
         if visible.len() > MAX_VISIBLE_DECORATIONS {
@@ -164,29 +169,23 @@ impl GitDecorationsActor {
 
         let backend = self.backend.clone();
         let result_tx = self.result_tx.clone();
-        let active = self.active.clone();
-        let cancel = self.active.arm(session);
-        self.latest.insert(session, request);
-        let worker_targets = targets.clone();
-        let worker_cancel = cancel.clone();
-        let spawned = self.work.spawn_read(session, cancel, async move {
-            let result = backend
-                .status(&parent_path, &worker_targets, &worker_cancel)
-                .await;
-            if !matches!(&result, Err(error) if error.code() == crate::ErrorCode::Cancelled)
-                && tokio::select! {
-                    sent = result_tx.send_async(WorkerResult {
-                        session,
-                        request,
-                        targets: worker_targets,
-                        result,
-                    }) => sent.is_err(),
-                    _ = worker_cancel.cancelled() => false,
-                }
-            {
-                tracing::debug!("Git decoration result receiver closed");
+        let slot = self.reads.arm(session, view, ReadKind::Primary);
+        let cancel = slot.cancel.clone();
+        let spawned = self.work.spawn_read(session, cancel.clone(), async move {
+            let result = backend.status(&parent_path, &targets, &cancel).await;
+            if matches!(&result, Err(error) if error.code() == crate::ErrorCode::Cancelled) {
+                return;
             }
-            active.remove_if_current(session, &worker_cancel).await;
+
+            tokio::select! {
+                biased;
+                _ = cancel.cancelled() => {}
+                sent = result_tx.send_async(WorkerResult { view, slot, session, request, targets, result }) => {
+                    if sent.is_err() {
+                        tracing::debug!("Git decoration result receiver closed");
+                    }
+                }
+            }
         });
         if !spawned {
             self.emit_error(CoreError::cancelled(), session, request)
@@ -204,9 +203,7 @@ impl GitDecorationsActor {
     }
 
     async fn apply_result(&mut self, worker: WorkerResult) {
-        if !self.work.accepts_new_work(worker.session)
-            || self.latest.get(&worker.session).copied() != Some(worker.request)
-        {
+        if !self.work.accepts_new_work(worker.session) || !worker.slot.is_current() {
             return;
         }
         let result = match worker.result {
@@ -234,6 +231,7 @@ impl GitDecorationsActor {
             self.subscriptions.insert(
                 worker.session,
                 Subscription {
+                    view: worker.view,
                     request: worker.request,
                     targets: worker.targets,
                     repository,
@@ -372,8 +370,7 @@ impl GitDecorationsActor {
     }
 
     async fn destroy_session(&mut self, session: SessionId) -> Result<(), CoreError> {
-        self.active.cancel(session);
-        self.latest.remove(&session);
+        self.reads.cancel(session, None);
         self.remove_subscription(session).await
     }
 }
@@ -393,15 +390,23 @@ impl Actor for GitDecorationsActor {
             tokio::select! {
                 command = self.commands.recv_async() => {
                     match command {
-                        Ok(GitDecorationCommand::Status { parent, visible, session, request }) => {
-                            self.dispatch_status(parent, visible, session, request).await;
+                        Ok(GitDecorationCommand::Status { parent, visible, session, view, request }) => {
+                            self.dispatch_status(parent, visible, session, view, request).await;
+                        }
+                        Ok(GitDecorationCommand::CloseView((session, view), done)) => {
+                            self.reads.close_view(session, view);
+                            let result = if self.subscriptions.get(&session).is_some_and(|subscription| subscription.view == view) {
+                                self.remove_subscription(session).await
+                            } else {
+                                Ok(())
+                            };
+                            send_or_warn(&done, result, "git decoration view cleanup");
                         }
                         Ok(GitDecorationCommand::Close(session, done)) => {
                             let result = self.destroy_session(session).await;
                             send_or_warn(&done, result, "git decoration Session cleanup");
                         }
                         Err(_) => {
-                            self.active.cancel_all().await;
                             break;
                         }
                     }
@@ -420,6 +425,7 @@ impl Actor for GitDecorationsActor {
                 }
             }
         }
+        self.reads.cancel_all();
     }
 
     fn name(&self) -> &'static str {

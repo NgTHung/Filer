@@ -17,6 +17,7 @@ mod searcher_session_tests {
         let query = SearchQuery::parse("file").unwrap();
         cmd_tx
             .send(SearchCommand::Search {
+                view: Default::default(),
                 query,
                 root: LocationRef::local("/root"),
                 event_mode: SearchEventMode::Location,

@@ -15,6 +15,7 @@
 
         cmd_tx
             .send(NavCommand::NavigateToLocation {
+                view: Default::default(),
                 session: session1,
                 location: LocationRef::local("/tmp/session-one"),
                 request: crate::model::request::RequestId::new(),
@@ -22,6 +23,7 @@
             .unwrap();
         cmd_tx
             .send(NavCommand::NavigateToLocation {
+                view: Default::default(),
                 session: session2,
                 location: LocationRef::local("/tmp/session-two"),
                 request: crate::model::request::RequestId::new(),
@@ -34,10 +36,9 @@
         cmd_tx
             .send(NavCommand::Back(
                 session1,
-                crate::model::request::RequestId::new(),
-            ))
+                crate::model::request::RequestId::new(), Default::default()))
             .unwrap();
-        cmd_tx.send(NavCommand::GetState(session2)).unwrap();
+        cmd_tx.send(NavCommand::GetState(session2, Default::default())).unwrap();
 
         tokio::time::sleep(Duration::from_millis(10)).await;
 
@@ -66,7 +67,7 @@
 
         // Set selection
         cmd_tx
-            .send(NavCommand::SetSelected { session, locations })
+            .send(NavCommand::SetSelected { view: Default::default(), session, locations })
             .unwrap();
 
         tokio::time::sleep(Duration::from_millis(10)).await;
@@ -97,6 +98,7 @@
         for location in &locations {
             cmd_tx
                 .send(NavCommand::NavigateToLocation {
+                    view: Default::default(),
                     session,
                     location: LocationRef::from(location),
                     request: crate::model::request::RequestId::new(),
