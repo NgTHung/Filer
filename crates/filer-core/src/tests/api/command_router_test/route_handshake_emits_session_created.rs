@@ -440,6 +440,7 @@
 
         let handlers = Arc::new(HandlerRegistry::new());
         let ctx = HandlerContext {
+            view: None,
             events: event_tx.into(),
             sessions: session_manager,
             registry,

@@ -79,7 +79,7 @@ impl CommandRouter {
                 }
                 Some(true)
                     if !matches!(
-                        &command,
+                        command.unscoped(),
                         Command::CancelOperation { .. }
                             | Command::InspectOperationQueue { .. }
                             | Command::ResolveOperationQueue { .. }
@@ -211,16 +211,18 @@ impl Actor for CommandRouter {
                         }
                     }
                 }
-                command = self.commands.recv_async() => match command {
-                    Ok(Command::DestroySession(session)) if self.ctx.sessions.exists(session) => {
-                        Self::trace_dispatch(&Command::DestroySession(session));
-                        self.start_close(session, &mut closing, &mut tasks);
+                command = self.commands.recv_async() => {
+                    let Ok(command) = command else { return };
+                    match command.unscoped() {
+                        Command::DestroySession(session) if self.ctx.sessions.exists(*session) => {
+                            Self::trace_dispatch(&command);
+                            self.start_close(*session, &mut closing, &mut tasks);
+                        }
+                        Command::Handshake { .. } if shutting_down => {
+                            self.reject(&command, SessionId::DEFAULT, CoreError::channel_closed("Session admission")).await;
+                        }
+                        _ => self.route(command).await,
                     }
-                    Ok(command @ Command::Handshake { .. }) if shutting_down => {
-                        self.reject(&command, SessionId::DEFAULT, CoreError::channel_closed("Session admission")).await;
-                    }
-                    Ok(command) => self.route(command).await,
-                    Err(_) => return,
                 },
             }
         }

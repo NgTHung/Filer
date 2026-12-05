@@ -4,7 +4,7 @@ use crate::PreviewOptions;
 use crate::model::directory::DirectoryLoadOptions;
 use crate::model::location::LocationRef;
 use crate::model::operation::{OperationId, OperationQueueResolution};
-use crate::model::request::RequestId;
+use crate::model::request::{RequestId, ViewId};
 use crate::model::session::SessionId;
 use crate::pipeline::PipelineConfig;
 
@@ -13,6 +13,12 @@ use crate::pipeline::PipelineConfig;
 /// Location-native commands are the canonical public command surface.
 #[derive(Clone)]
 pub enum Command {
+    /// Route a read, read cancellation, or navigation pipeline update to a view.
+    InView {
+        view: ViewId,
+        command: Box<Command>,
+    },
+
     /// Navigate to a provider-aware location.
     Navigate {
         location: LocationRef,
@@ -235,9 +241,34 @@ impl std::fmt::Debug for Command {
 }
 
 impl Command {
+    /// Route this command to a named view. The outermost view takes precedence.
+    pub fn in_view(self, view: ViewId) -> Self {
+        Command::InView {
+            view,
+            command: Box::new(self.into_command()),
+        }
+    }
+
+    pub(crate) fn unscoped(&self) -> &Self {
+        let mut command = self;
+        while let Self::InView { command: inner, .. } = command {
+            command = inner;
+        }
+        command
+    }
+
+    pub(crate) fn into_command(self) -> Self {
+        let mut command = self;
+        while let Self::InView { command: inner, .. } = command {
+            command = *inner;
+        }
+        command
+    }
+
     /// Return the command's SessionId. `Handshake` creates a session.
     pub fn session_id(&self) -> Option<SessionId> {
         match self {
+            Command::InView { command, .. } => command.session_id(),
             Command::Handshake { .. } => None,
             Command::Navigate { session, .. }
             | Command::NavigateUp { session, .. }
@@ -273,6 +304,7 @@ impl Command {
     /// Extract the request ID for commands that are tied to a UI/API request.
     pub fn request_id(&self) -> Option<RequestId> {
         match self {
+            Command::InView { command, .. } => command.request_id(),
             Command::Navigate { request, .. }
             | Command::NavigateUp { request, .. }
             | Command::NavigateBack { request, .. }
@@ -309,6 +341,7 @@ impl Command {
     /// Extract the operation ID for write-operation commands.
     pub fn operation_id(&self) -> Option<OperationId> {
         match self {
+            Command::InView { command, .. } => command.operation_id(),
             Command::Copy { operation, .. }
             | Command::Move { operation, .. }
             | Command::Delete { operation, .. }
@@ -331,6 +364,7 @@ impl Command {
     /// returns the user-provided key.
     pub fn key(&self) -> &str {
         match self {
+            Command::InView { command, .. } => command.key(),
             Command::Navigate { .. } => "navigate",
             Command::NavigateUp { .. } => "navigate.up",
             Command::NavigateBack { .. } => "navigate.back",

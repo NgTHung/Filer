@@ -75,6 +75,7 @@
 
             let handlers = Arc::new(HandlerRegistry::new());
             let ctx = HandlerContext {
+            view: None,
                 events: event_tx.clone().into(),
                 sessions: session_manager.clone(),
                 registry: registry.clone(),

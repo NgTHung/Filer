@@ -46,6 +46,8 @@ pub struct HandlerContext {
     pub events: EventSink,
     pub sessions: SessionManager,
     pub registry: NodeRegistry,
+    /// Explicit view on the dispatched command. Unscoped reads use the default view.
+    pub view: Option<crate::ViewId>,
 }
 
 type HandlerFuture<'a> = Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
@@ -257,9 +259,20 @@ impl HandlerRegistry {
         else {
             return Some(command);
         };
-        if handler.builtin_only && matches!(command, Command::Extension { .. }) {
+        if handler.builtin_only && matches!(command.unscoped(), Command::Extension { .. }) {
             return Some(command);
         }
+        let scoped;
+        let (command, ctx) = match command {
+            Command::InView { view, command } => {
+                scoped = HandlerContext {
+                    view: Some(view),
+                    ..ctx.clone()
+                };
+                (command.into_command(), &scoped)
+            }
+            command => (command, ctx),
+        };
         match &handler.callback {
             HandlerFn::Sync(handler) => handler(command, ctx),
             HandlerFn::Async(handler) => handler(command, ctx).await,

@@ -37,7 +37,7 @@ pub use model::progress::{
     ProgressKind, ProgressPhase, ProgressScope, ProgressSnapshot, ProgressStatus, ProgressTarget,
     ProgressUnit,
 };
-pub use model::request::RequestId;
+pub use model::request::{RequestId, ViewId};
 
 // Services
 pub use services::metadata::{ExtendedMetadata, MetadataRegistry};
