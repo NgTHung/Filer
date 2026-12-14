@@ -200,3 +200,53 @@ async fn session_close_settles_metadata_and_search_but_preserves_a_completed_rea
     );
     assert!(releases.iter().all(|release| release.is_closed()));
 }
+
+#[tokio::test]
+async fn a_provider_panic_reports_one_read_failure_and_preserves_shutdown_diagnostics() {
+    let root = tempfile::tempdir().unwrap();
+    let provider = Arc::new(GatedProvider::default());
+    let core = FilerCore::new();
+    core.load(ScanModule::new(provider.clone()));
+    let events = core.event_receiver();
+    let session = create_session(&core, &events).await;
+    let request = core.next_request_id();
+    let (entered, release) = provider.hold(Call::OpenListing, root.path());
+    core.send(Command::Scan {
+        location: LocationRef::local(root.path()),
+        session,
+        pipeline: Default::default(),
+        load: DirectoryLoadOptions::page(1),
+        request,
+    })
+    .unwrap();
+    timeout(TIMEOUT, entered).await.unwrap().unwrap();
+    // Abandoning a live gate makes the provider panic on its next poll.
+    drop(release);
+    let event = next_event(&events, |event| read_terminal(event).is_some()).await;
+    assert_eq!(read_terminal(&event), Some((session, request)));
+    assert!(
+        matches!(
+            event,
+            Event::Error {
+                code: crate::ErrorCode::ActorFailed,
+                ..
+            }
+        ),
+        "{event:?}"
+    );
+    core.send(Command::DestroySession(session)).unwrap();
+    next_event(&events, |event| {
+        assert!(
+            read_terminal(event).is_none(),
+            "duplicate terminal: {event:?}"
+        );
+        matches!(event, Event::SessionDestroyed(owner) if *owner == session)
+    })
+    .await;
+    let error = core.shutdown().await.unwrap_err();
+    assert_eq!(error.code(), crate::ErrorCode::ActorFailed);
+    assert!(
+        error.to_string().contains("provider gate abandoned"),
+        "{error}"
+    );
+}

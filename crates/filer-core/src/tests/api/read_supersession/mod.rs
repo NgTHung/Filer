@@ -96,28 +96,13 @@ async fn a_watched_change_refreshes_each_view_after_its_pending_navigation_page(
     std::fs::write(path.join("entry.txt"), "").unwrap();
     std::fs::write(path.join("entry.rs"), "").unwrap();
     let location = LocationRef::local(path);
-    let provider = Arc::new(GatedProvider::default());
-    let scan = ScanModule::new(provider.clone());
-    let nav = NavigationModule::new(scan.sender());
-    let (watch_tx, watch_rx) = flume::bounded(1);
-    let watch = WatchModule::with_refresh(Arc::new(InjectedWatch(watch_tx)), nav.sender());
-    let core = FilerCore::new();
-    core.load(scan);
-    core.load(nav);
-    core.load(watch);
-    let events = core.event_receiver();
-    let session = create_session(&core, &events).await;
-
-    core.send(Command::Watch {
-        location: location.clone(),
+    let WatchedView {
+        provider,
+        core,
+        events,
         session,
-        request: core.next_request_id(),
-    })
-    .unwrap();
-    let changes = timeout(TIMEOUT, watch_rx.recv_async())
-        .await
-        .unwrap()
-        .unwrap();
+        changes,
+    } = watched_view(&location).await;
 
     let navigate = |view, extension: &str| {
         core.send(
@@ -207,6 +192,46 @@ async fn a_watched_change_refreshes_each_view_after_its_pending_navigation_page(
     );
     let text_refresh = next_event(&events, is_page).await;
     verify_refresh(text_refresh, text, text_request, "entry.txt");
+}
+
+struct WatchedView {
+    provider: Arc<GatedProvider>,
+    core: FilerCore,
+    events: flume::Receiver<Event>,
+    session: crate::model::session::SessionId,
+    changes: flume::Sender<FsChange>,
+}
+
+async fn watched_view(location: &LocationRef) -> WatchedView {
+    let provider = Arc::new(GatedProvider::default());
+    let scan = ScanModule::new(provider.clone());
+    let nav = NavigationModule::new(scan.sender());
+    let (watch_tx, watch_rx) = flume::bounded(1);
+    let watch = WatchModule::with_refresh(Arc::new(InjectedWatch(watch_tx)), nav.sender());
+    let core = FilerCore::new();
+    core.load(scan);
+    core.load(nav);
+    core.load(watch);
+    let events = core.event_receiver();
+    let session = create_session(&core, &events).await;
+
+    core.send(Command::Watch {
+        location: location.clone(),
+        session,
+        request: core.next_request_id(),
+    })
+    .unwrap();
+    let changes = timeout(TIMEOUT, watch_rx.recv_async())
+        .await
+        .unwrap()
+        .unwrap();
+    WatchedView {
+        provider,
+        core,
+        events,
+        session,
+        changes,
+    }
 }
 
 async fn create_session(

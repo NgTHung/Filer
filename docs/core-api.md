@@ -4,7 +4,11 @@ This page describes how `filer-core` behaves at its public boundary: which comma
 
 ## Read requests
 
-Track each pending read by its `SessionId` and `RequestId`. Every accepted scan, navigation listing, preview, metadata load, extended metadata load, search, and Git status request ends with exactly one result event or a correlated `Error`. `PreviewFailed` is a terminal preview result. For search, `SearchResults` with `complete: true` ends the request. Batches with `complete: false` can arrive before it.
+Track each pending read by its `SessionId` and `RequestId`. Core accepts a client read when the command passes validation and reaches its handler. Reads have no separate acceptance event. A command rejected because its Session is closing receives a `SessionClosing` error. An accepted read that cannot start because closure intervenes receives `Cancelled`.
+
+Every accepted listing, preview, metadata load, extended metadata load, search, and Git status request ends with exactly one result event or a correlated `Error`. A read worker that panics before committing a result reports `ActorFailed`. `ProgressUpdated` describes work and never ends the request, even when its status is `Cancelled`.
+
+`Navigate`, `NavigateUp`, `NavigateBack`, `NavigateForward`, `Refresh`, and `Scan` return a directory snapshot or page. Each continuation is a separate `Scan`. Its page ends that request even when the listing has more pages. Both `PreviewReady` and `PreviewFailed` end a preview. Only the `SearchResults` batch with `complete: true` ends a successful search.
 
 When replacement, explicit cancellation, view closure, or Session closure interrupts a pending read, Core ends the request with an `Error` whose code is `Cancelled`. The error carries the original `SessionId` and `RequestId`, and ends delivery of results for that request. A result that Core commits before cancellation remains the terminal event, even if you receive it after sending the cancel command. Read terminals for a closing Session arrive before `SessionDestroyed`.
 
@@ -135,7 +139,7 @@ Writes invalidate what they can change:
 - Move invalidates the source and destination parents.
 - Directory move, delete, and rename also invalidate the old subtree.
 
-In `FilerCore::with_defaults()`, a change under a watched root emits `FsChanged` and schedules a refresh for each navigation view displaying the root. The refresh waits for the view's foreground listing to finish before invalidating the cache and loading a replacement page. Core assigns the refresh its own request ID and sets `refresh_of` to the foreground navigation request.
+In `FilerCore::with_defaults()`, a change under a watched root emits `FsChanged` and schedules a refresh for each navigation view displaying the root. The refresh waits for the view's foreground listing to finish before invalidating the cache and loading a replacement page. Core assigns the refresh its own request ID and sets `refresh_of` to the foreground navigation request. Cancelling this internal refresh emits no `Cancelled` error because the client has no pending request for that ID.
 
 ## Progress
 

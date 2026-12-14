@@ -126,17 +126,22 @@ impl PagingSessions {
                     (Some(session.into_continuation()), None)
                 }
                 Some(session) => (None, Some(session)),
-                None => (
-                    provider
-                        .open_listing(path, effective_request.listing, cx)
-                        .await?
-                        .map(|stream| Continuation::Stream {
-                            stream,
-                            pending: VecDeque::new(),
-                            exhausted: false,
-                        }),
-                    None,
-                ),
+                None => {
+                    let open = provider.open_listing(path, effective_request.listing, cx);
+                    let stream = match cx.race(provider.scheme(), open).await {
+                        Ok(stream) => stream,
+                        Err(e) if e.code() == ErrorCode::Cancelled => {
+                            return Ok(PageLoad::Cancelled);
+                        }
+                        Err(e) => return Err(e),
+                    };
+                    let continuation = stream.map(|stream| Continuation::Stream {
+                        stream,
+                        pending: VecDeque::new(),
+                        exhausted: false,
+                    });
+                    (continuation, None)
+                }
             };
             if let Some(Continuation::Stream {
                 stream,
@@ -146,6 +151,7 @@ impl PagingSessions {
             {
                 return self
                     .streamed_page(
+                        provider.scheme(),
                         path,
                         owner,
                         effective_request,
@@ -284,6 +290,7 @@ impl PagingSessions {
     #[allow(clippy::too_many_arguments)]
     async fn streamed_page(
         &self,
+        scheme: &str,
         path: &Path,
         owner: SessionId,
         request: DirectoryPageRequest,
@@ -295,6 +302,7 @@ impl PagingSessions {
         cx: &ProviderCx<'_>,
     ) -> Result<PageLoad, CoreError> {
         let page = match take_page(
+            scheme,
             stream,
             pending,
             exhausted,

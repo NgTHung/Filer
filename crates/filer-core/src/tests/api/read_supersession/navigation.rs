@@ -69,27 +69,13 @@ async fn closing_a_view_stops_its_listing_and_releases_its_navigation_state() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path();
     let location = LocationRef::local(path);
-    let provider = Arc::new(GatedProvider::default());
-    let scan = ScanModule::new(provider.clone());
-    let nav = NavigationModule::new(scan.sender());
-    let (watch_tx, watch_rx) = flume::bounded(1);
-    let watch = WatchModule::with_refresh(Arc::new(InjectedWatch(watch_tx)), nav.sender());
-    let core = FilerCore::new();
-    core.load(scan);
-    core.load(nav);
-    core.load(watch);
-    let events = core.event_receiver();
-    let session = create_session(&core, &events).await;
-    core.send(Command::Watch {
-        location: location.clone(),
+    let WatchedView {
+        provider,
+        core,
+        events,
         session,
-        request: core.next_request_id(),
-    })
-    .unwrap();
-    let changes = timeout(TIMEOUT, watch_rx.recv_async())
-        .await
-        .unwrap()
-        .unwrap();
+        changes,
+    } = watched_view(&location).await;
 
     let closed = ViewId(1);
     let open = ViewId(2);
@@ -158,6 +144,62 @@ async fn closing_a_view_stops_its_listing_and_releases_its_navigation_state() {
             return true;
         }
         false
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_manual_refresh_supersedes_a_watch_refresh_without_an_unknown_request_error() {
+    let root = tempfile::tempdir().unwrap();
+    let location = LocationRef::local(root.path());
+    let WatchedView {
+        provider,
+        core,
+        events,
+        session,
+        changes,
+    } = watched_view(&location).await;
+    let first = core.next_request_id();
+    core.send(Command::Navigate {
+        location,
+        session,
+        request: first,
+    })
+    .unwrap();
+    next_event(
+        &events,
+        |event| matches!(event, Event::DirectoryPageLoaded { request, .. } if *request == first),
+    )
+    .await;
+
+    let (entered, mut release) = provider.hold(Call::List, root.path());
+    changes
+        .send(FsChange {
+            path: root.path().join("changed"),
+            kind: FsChangeKind::Created,
+        })
+        .unwrap();
+    timeout(TIMEOUT, entered).await.unwrap().unwrap();
+    let manual = core.next_request_id();
+    core.send(Command::Refresh {
+        session,
+        request: manual,
+    })
+    .unwrap();
+    timeout(TIMEOUT, release.closed()).await.unwrap();
+
+    let event = next_event(&events, |event| read_terminal(event).is_some()).await;
+    assert!(
+        matches!(event, Event::DirectoryPageLoaded { request, refresh_of: None, .. } if request == manual),
+        "{event:?}"
+    );
+    core.send(Command::DestroySession(session)).unwrap();
+    next_event(&events, |event| {
+        assert!(
+            read_terminal(event).is_none(),
+            "unexpected terminal: {event:?}"
+        );
+        matches!(event, Event::SessionDestroyed(owner) if *owner == session)
     })
     .await;
 }

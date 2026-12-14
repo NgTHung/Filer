@@ -16,8 +16,11 @@
 //! assert!(matches!(cancel, Command::InView { view: ViewId(2), .. }));
 //! ```
 
+use std::future::poll_fn;
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::task::Poll;
 
 use rapidhash::RapidHashMap;
 use tokio::sync::oneshot;
@@ -27,7 +30,7 @@ use crate::actors::cancel::CancellationToken;
 use crate::api::event_sink::EventSink;
 use crate::model::session::SessionId;
 use crate::utils::channel::send_or_warn_async;
-use crate::{CoreError, Event, RequestId, ViewId};
+use crate::{CoreError, ErrorCode, Event, RequestId, ViewId};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum ReadKind {
@@ -164,7 +167,14 @@ impl ReadSlot {
         let sink = events.clone();
         let future = run(slot.clone(), sink.clone());
         if !work.spawn_read(self.0.key.0, self.cancel().clone(), async move {
-            future.await;
+            let outcome = run_worker(future).await;
+            if let Err(panic) = outcome {
+                let error = CoreError::actor("read worker", "Read worker panicked");
+                let event = Event::from_request_error(error, slot.0.key.0, slot.0.request);
+                slot.finish(&sink, event, "read worker panic").await;
+                // Preserve the original shutdown diagnostic after settling the client request.
+                resume_unwind(panic);
+            }
             slot.settle(&sink, None, "settle read worker").await;
         }) {
             self.finish_cancelled(events).await;
@@ -223,6 +233,18 @@ impl ReadSlot {
                 false,
             ),
         };
+        // A watch refresh has no client waiting on its Core-generated request ID.
+        if self.0.key.2 == ReadKind::WatchRefresh
+            && matches!(
+                event,
+                Event::Error {
+                    code: ErrorCode::Cancelled,
+                    ..
+                }
+            )
+        {
+            return false;
+        }
         match events.send_async(event).await {
             Ok(()) => completed,
             Err(error) => {
@@ -239,6 +261,18 @@ impl ReadSlot {
             .get(&self.0.key)
             .is_some_and(|active| active.cancel.same_instance(self.cancel()))
     }
+}
+
+async fn run_worker(future: impl Future<Output = ()>) -> std::thread::Result<()> {
+    tokio::pin!(future);
+    // A panicking future is discarded without polling it again.
+    poll_fn(
+        |cx| match catch_unwind(AssertUnwindSafe(|| future.as_mut().poll(cx))) {
+            Ok(poll) => poll.map(Ok),
+            Err(panic) => Poll::Ready(Err(panic)),
+        },
+    )
+    .await
 }
 
 impl Drop for ReadState {
