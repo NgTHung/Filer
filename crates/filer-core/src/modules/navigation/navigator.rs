@@ -4,12 +4,12 @@
 //! normalizes incoming references through the registry before storing them so
 //! navigation and refresh never depend on legacy node handles.
 
-use std::sync::Arc;
-
 use flume::{Receiver, Sender};
-use rapidhash::fast::RandomState;
+use rapidhash::RapidHashMap;
+use tokio::sync::oneshot;
 
 use crate::actors::Actor;
+use crate::actors::cancel::CancellationToken;
 use crate::api::event_sink::EventSink;
 use crate::model::directory::DirectoryLoadOptions;
 use crate::model::location::{LocationRef, LocationRoute};
@@ -22,6 +22,7 @@ use crate::utils::channel::{send_or_warn, send_or_warn_async};
 use crate::{CoreError, Event};
 
 pub use super::state::{NavState, NavigatorState};
+use super::state::{PendingNavigation, local_parent};
 
 /// Commands handled by the navigator actor.
 #[derive(Debug, Clone)]
@@ -67,12 +68,69 @@ pub enum NavCommand {
 
 type NavigationView = (SessionId, ViewId);
 
+enum Destination {
+    Location(LocationRef),
+    Back,
+    Forward,
+    Parent,
+}
+
+/// Routes a scan's first listing or error back to the Navigator.
+#[doc(hidden)]
+#[derive(Debug, Clone)]
+pub struct NavigationScan {
+    key: NavigationView,
+    generation: RequestId,
+    results: Sender<NavigationResult>,
+}
+
+struct NavigationResult {
+    key: NavigationView,
+    generation: RequestId,
+    request: RequestId,
+    event: Event,
+    cancel: Option<CancellationToken>,
+    delivered: oneshot::Sender<()>,
+}
+
+impl NavigationScan {
+    pub(crate) async fn complete(
+        &self,
+        request: RequestId,
+        event: Event,
+        cancel: Option<CancellationToken>,
+    ) {
+        let (delivered, wait) = oneshot::channel();
+        if self
+            .results
+            .send(NavigationResult {
+                key: self.key,
+                generation: self.generation,
+                request,
+                event,
+                cancel,
+                delivered,
+            })
+            .is_ok()
+        {
+            // Let the Navigator publish the result before the scanner reports completion.
+            if wait.await.is_err() {
+                tracing::debug!("Navigator stopped before delivering a directory result");
+            }
+        } else {
+            tracing::warn!("Navigator result channel closed");
+        }
+    }
+}
+
 /// Navigator actor that coordinates navigation across views.
 pub struct Navigator {
     commands: Receiver<NavCommand>,
     events: EventSink,
     scanner_tx: Sender<ScanCommand>,
-    sessions: Arc<scc::HashMap<NavigationView, NavigatorState, RandomState>>,
+    sessions: RapidHashMap<NavigationView, NavigatorState>,
+    results: Sender<NavigationResult>,
+    incoming_results: Receiver<NavigationResult>,
     register: NodeRegistry,
 }
 
@@ -83,53 +141,192 @@ impl Navigator {
         scanner_tx: Sender<ScanCommand>,
         register: NodeRegistry,
     ) -> Self {
+        let (results, incoming_results) = flume::unbounded();
         Self {
             commands,
             events: events.into(),
             scanner_tx,
-            sessions: Arc::new(scc::HashMap::with_hasher(RandomState::new())),
+            sessions: RapidHashMap::default(),
+            results,
+            incoming_results,
             register,
         }
     }
 
-    async fn get_or_init(&self, key: NavigationView) {
-        if !self.sessions.contains_async(&key).await {
-            let _ = self.sessions.insert_async(key, NavigatorState::new()).await;
-        }
-    }
-
-    async fn emit_snapshot(&self, key @ (session, view): NavigationView) {
-        let event = self
-            .sessions
-            .read_sync(&key, |_, state| Event::CurrentNavigateState {
-                session,
-                state: NavState {
-                    view,
-                    ..state.snapshot()
-                },
-            });
-        if let Some(event) = event {
-            send_or_warn_async(&self.events, event, "emit nav snapshot").await;
-        }
-    }
-
-    async fn emit_navigation_error(
-        &self,
-        error: Option<CoreError>,
-        session: SessionId,
-        request: RequestId,
-    ) {
-        if let Some(error) = error {
+    async fn emit_snapshot(&self, (session, view): NavigationView) {
+        if let Some(state) = self.sessions.get(&(session, view)) {
             send_or_warn_async(
                 &self.events,
-                Event::from_request_error(error, session, request),
-                "navigation unavailable",
+                Event::CurrentNavigateState {
+                    session,
+                    state: NavState {
+                        view,
+                        ..state.snapshot()
+                    },
+                },
+                "emit nav snapshot",
             )
             .await;
         }
     }
 
-    async fn handle_command(&self, command: NavCommand) {
+    async fn emit_error(&self, error: CoreError, session: SessionId, request: RequestId) {
+        send_or_warn_async(
+            &self.events,
+            Event::from_request_error(error, session, request),
+            "navigation error",
+        )
+        .await;
+    }
+
+    async fn navigate(
+        &mut self,
+        key @ (session, view): NavigationView,
+        request: RequestId,
+        destination: Destination,
+    ) {
+        let state = self.sessions.entry(key).or_default();
+        state.pending = None;
+        let (location, history_index) =
+            match Self::resolve_destination(&self.register, state, destination) {
+                Ok(target) => target,
+                Err(error) => return self.emit_error(error, session, request).await,
+            };
+        // A client may reuse a request ID while the previous scan is still active.
+        let generation = RequestId::new();
+        let scan = ScanCommand::NavigateLocation {
+            location: location.clone(),
+            session,
+            view,
+            pipeline: state.pipeline_config.clone(),
+            request,
+            completion: NavigationScan {
+                key,
+                generation,
+                results: self.results.clone(),
+            },
+        };
+        if self.scanner_tx.send(scan).is_err() {
+            self.emit_error(CoreError::channel_closed("scanner"), session, request)
+                .await;
+            return;
+        }
+        state.pending = Some(PendingNavigation {
+            generation,
+            location,
+            history_index,
+            invalidated: false,
+        });
+    }
+
+    fn resolve_destination(
+        registry: &NodeRegistry,
+        state: &NavigatorState,
+        destination: Destination,
+    ) -> Result<(LocationRef, Option<usize>), CoreError> {
+        let (index, unavailable) = match destination {
+            Destination::Location(location) => {
+                let location = registry.resolve_location_ref(&location)?;
+                let route = location.route();
+                if matches!(route, LocationRoute::UnsupportedProvider { .. }) {
+                    route.require_direct_path()?;
+                }
+                return Ok((LocationRef::from(&location), None));
+            }
+            Destination::Parent => {
+                let parent = state
+                    .current_location()
+                    .and_then(local_parent)
+                    .ok_or_else(|| {
+                        CoreError::navigation_unavailable("Can't go up: no parent directory")
+                    })?;
+                return Ok((LocationRef::local(parent), None));
+            }
+            Destination::Back => (Some(state.history_index + 1), "Can't go back: no history"),
+            Destination::Forward => (
+                state.history_index.checked_sub(1),
+                "Can't go forward: no forward history",
+            ),
+        };
+        index
+            .and_then(|index| {
+                state
+                    .history_location(index)
+                    .map(|location| (location.clone(), Some(index)))
+            })
+            .ok_or_else(|| CoreError::navigation_unavailable(unavailable))
+    }
+
+    async fn finish_navigation(&mut self, result: NavigationResult) {
+        let NavigationResult {
+            key,
+            generation,
+            request,
+            event,
+            cancel,
+            delivered,
+        } = result;
+        if let Some(state) = self.sessions.get_mut(&key)
+            && state
+                .pending
+                .as_ref()
+                .is_some_and(|pending| pending.generation == generation)
+            && let Some(pending) = state.pending.take()
+        {
+            let loaded = matches!(
+                event,
+                Event::DirectoryLoaded { .. } | Event::DirectoryPageLoaded { .. }
+            );
+            let send = self.events.send_async(event);
+            let sent = if let Some(cancel) = cancel {
+                tokio::select! {
+                    biased;
+                    _ = cancel.cancelled() => None,
+                    sent = send => Some(sent),
+                }
+            } else {
+                Some(send.await)
+            };
+            match sent {
+                Some(Ok(())) if loaded => {
+                    let invalidated = pending.invalidated;
+                    state.commit(pending, request);
+                    if invalidated && let Some(location) = state.current_location() {
+                        Self::refresh_watched(&self.scanner_tx, key, state, location, request);
+                    }
+                    self.emit_snapshot(key).await;
+                }
+                Some(Err(error)) => {
+                    tracing::warn!(%error, %request, "navigation result delivery failed")
+                }
+                _ => {}
+            }
+        }
+        // A cancelled scan can release its receiver during Session closure.
+        let _ = delivered.send(());
+    }
+
+    fn refresh_watched(
+        scanner: &Sender<ScanCommand>,
+        (session, view): NavigationView,
+        state: &NavigatorState,
+        location: &LocationRef,
+        refresh_of: RequestId,
+    ) {
+        send_or_warn(
+            scanner,
+            ScanCommand::WatchRefresh {
+                refresh_of,
+                location: location.clone(),
+                session,
+                view,
+                pipeline: state.pipeline_config.clone(),
+            },
+            "trigger watched location refresh",
+        );
+    }
+
+    async fn handle_command(&mut self, command: NavCommand) {
         match command {
             NavCommand::NavigateToLocation {
                 view,
@@ -137,156 +334,46 @@ impl Navigator {
                 location,
                 request,
             } => {
-                let key = (session, view);
-                self.get_or_init(key).await;
-                let location = match self.register.resolve_location_ref(&location) {
-                    Ok(location) => location,
-                    Err(error) => {
-                        send_or_warn_async(
-                            &self.events,
-                            Event::from_request_error(error, session, request),
-                            "navigate resolve",
-                        )
-                        .await;
-                        return;
-                    }
-                };
-                let route = location.route();
-                if matches!(route, LocationRoute::UnsupportedProvider { .. }) {
-                    let Err(error) = route.require_direct_path() else {
-                        return;
-                    };
-                    send_or_warn_async(
-                        &self.events,
-                        Event::from_request_error(error, session, request),
-                        "navigate route",
+                self.navigate((session, view), request, Destination::Location(location))
+                    .await;
+            }
+            NavCommand::Back(session, request, view) => {
+                self.navigate((session, view), request, Destination::Back)
+                    .await;
+            }
+            NavCommand::Forward(session, request, view) => {
+                self.navigate((session, view), request, Destination::Forward)
+                    .await;
+            }
+            NavCommand::Up(session, request, view) => {
+                self.navigate((session, view), request, Destination::Parent)
+                    .await;
+            }
+            NavCommand::Refresh(session, request, view) => {
+                let state = self.sessions.entry((session, view)).or_default();
+                state.pending = None;
+                let Some(location) = state.current.clone() else {
+                    self.emit_error(
+                        CoreError::navigation_unavailable("Can't refresh: no current directory"),
+                        session,
+                        request,
                     )
                     .await;
                     return;
-                }
-
-                let location_ref = LocationRef::from(&location);
-                self.sessions
-                    .update_async(&key, |_, state| {
-                        state.navigate_location(location_ref.clone());
-                        state.listing_request = Some(request);
-                        send_or_warn(
-                            &self.scanner_tx,
-                            ScanCommand::ScanLocation {
-                                view,
-                                location: location_ref.clone(),
-                                session,
-                                pipeline: state.pipeline_config.clone(),
-                                load: DirectoryLoadOptions::default(),
-                                request,
-                            },
-                            "trigger location scan",
-                        );
-                    })
-                    .await;
-                self.emit_snapshot(key).await;
-            }
-            NavCommand::Back(session, request, view) => {
-                let key = (session, view);
-                self.get_or_init(key).await;
-                let error = self
-                    .sessions
-                    .update_async(&key, |_, state| {
-                        if state.can_back() {
-                            let _ = state.back(1);
-                            Self::trigger_current_scan(
-                                key,
-                                state,
-                                self.scanner_tx.clone(),
-                                request,
-                            );
-                            None
-                        } else {
-                            Some(CoreError::navigation_unavailable(
-                                "Can't go back: no history",
-                            ))
-                        }
-                    })
-                    .await
-                    .flatten();
-                self.emit_navigation_error(error, session, request).await;
-                self.emit_snapshot(key).await;
-            }
-            NavCommand::Forward(session, request, view) => {
-                let key = (session, view);
-                self.get_or_init(key).await;
-                let error = self
-                    .sessions
-                    .update_async(&key, |_, state| {
-                        if state.can_forward() {
-                            let _ = state.forward();
-                            Self::trigger_current_scan(
-                                key,
-                                state,
-                                self.scanner_tx.clone(),
-                                request,
-                            );
-                            None
-                        } else {
-                            Some(CoreError::navigation_unavailable(
-                                "Can't go forward: no forward history",
-                            ))
-                        }
-                    })
-                    .await
-                    .flatten();
-                self.emit_navigation_error(error, session, request).await;
-                self.emit_snapshot(key).await;
-            }
-            NavCommand::Up(session, request, view) => {
-                let key = (session, view);
-                self.get_or_init(key).await;
-                let error = self
-                    .sessions
-                    .update_async(&key, |_, state| {
-                        if let Some(location) = Self::parent_entry(state, &self.register) {
-                            state.navigate_location(location);
-                            Self::trigger_current_scan(
-                                key,
-                                state,
-                                self.scanner_tx.clone(),
-                                request,
-                            );
-                            None
-                        } else {
-                            Some(CoreError::navigation_unavailable(
-                                "Can't go up: no parent directory",
-                            ))
-                        }
-                    })
-                    .await
-                    .flatten();
-                self.emit_navigation_error(error, session, request).await;
-                self.emit_snapshot(key).await;
-            }
-            NavCommand::Refresh(session, request, view) => {
-                let key = (session, view);
-                self.get_or_init(key).await;
-                let error = self
-                    .sessions
-                    .update_async(&key, |_key, state| {
-                        if state.current.is_some() {
-                            Self::trigger_current_refresh_scan(
-                                key,
-                                state,
-                                self.scanner_tx.clone(),
-                                request,
-                            );
-                            None
-                        } else {
-                            Some(CoreError::navigation_unavailable(
-                                "Can't refresh: no current directory",
-                            ))
-                        }
-                    })
-                    .await
-                    .flatten();
-                self.emit_navigation_error(error, session, request).await;
+                };
+                state.listing_request = Some(request);
+                send_or_warn(
+                    &self.scanner_tx,
+                    ScanCommand::RefreshLocation {
+                        view,
+                        location,
+                        session,
+                        pipeline: state.pipeline_config.clone(),
+                        load: DirectoryLoadOptions::default(),
+                        request,
+                    },
+                    "trigger location refresh",
+                );
             }
             NavCommand::SetPipeline {
                 session,
@@ -294,12 +381,7 @@ impl Navigator {
                 view,
             } => {
                 let key = (session, view);
-                self.get_or_init(key).await;
-                self.sessions
-                    .update_async(&key, |_, state| {
-                        state.pipeline_config = config;
-                    })
-                    .await;
+                self.sessions.entry(key).or_default().pipeline_config = config;
                 self.emit_snapshot(key).await;
             }
             NavCommand::SetSelected {
@@ -308,28 +390,18 @@ impl Navigator {
                 view,
             } => {
                 let key = (session, view);
-                self.get_or_init(key).await;
-                let normalized = locations
-                    .into_iter()
-                    .filter_map(|location| {
-                        self.register
-                            .resolve_location_ref(&location)
-                            .ok()
-                            .map(|resolved| LocationRef::from(&resolved))
-                    })
-                    .collect::<Vec<_>>();
-                self.sessions
-                    .update_async(&key, |_, state| {
-                        for location in &normalized {
-                            state.selected.insert(location.identity(), location.clone());
-                        }
-                    })
-                    .await;
+                let state = self.sessions.entry(key).or_default();
+                for location in locations {
+                    if let Ok(resolved) = self.register.resolve_location_ref(&location) {
+                        let normalized = LocationRef::from(&resolved);
+                        state.selected.insert(normalized.identity(), normalized);
+                    }
+                }
                 self.emit_snapshot(key).await;
             }
             NavCommand::GetState(session, view) => {
                 let key = (session, view);
-                self.get_or_init(key).await;
+                self.sessions.entry(key).or_default();
                 self.emit_snapshot(key).await;
             }
             NavCommand::Invalidate(location_ref) => {
@@ -337,109 +409,47 @@ impl Navigator {
                     return;
                 };
                 let location_id = location.id();
-                self.sessions
-                    .iter_async(|&(session, view), state| {
-                        if let Some(current) = &state.current
-                            && current.identity() == location_id
-                            && let Some(refresh_of) = state.listing_request
-                        {
-                            send_or_warn(
-                                &self.scanner_tx,
-                                ScanCommand::WatchRefresh {
-                                    refresh_of,
-                                    location: current.clone(),
-                                    session,
-                                    view,
-                                    pipeline: state.pipeline_config.clone(),
-                                },
-                                "trigger watched location refresh",
-                            );
-                        }
-                        true
-                    })
-                    .await;
+                for (&key, state) in &mut self.sessions {
+                    // A watch change can arrive before the first listing establishes its origin.
+                    if let Some(pending) = &mut state.pending
+                        && pending.location.identity() == location_id
+                    {
+                        pending.invalidated = true;
+                    }
+                    if let Some(current) = state.current_location()
+                        && current.identity() == location_id
+                        && let Some(refresh_of) = state.listing_request
+                    {
+                        Self::refresh_watched(&self.scanner_tx, key, state, current, refresh_of);
+                    }
+                }
             }
             NavCommand::CloseView(key, done) => {
-                self.sessions.remove_async(&key).await;
+                self.sessions.remove(&key);
                 send_or_warn(&done, Ok(()), "navigator view cleanup");
             }
             NavCommand::Close(session, done) => {
-                self.sessions
-                    .retain_async(|(owner, _), _| *owner != session)
-                    .await;
+                self.sessions.retain(|(owner, _), _| *owner != session);
                 send_or_warn(&done, Ok(()), "navigator Session cleanup");
             }
             NavCommand::RemoveSession(session) => {
-                self.sessions
-                    .retain_async(|(owner, _), _| *owner != session)
-                    .await;
+                self.sessions.retain(|(owner, _), _| *owner != session);
             }
         }
-    }
-
-    fn parent_entry(state: &NavigatorState, registry: &NodeRegistry) -> Option<LocationRef> {
-        let current = state.current.as_ref()?;
-        let location = registry.resolve_location_ref(current).ok()?;
-        let LocationRoute::DirectPath { path } = location.route() else {
-            return None;
-        };
-        let parent = path.parent()?.to_path_buf();
-        Some(LocationRef::local(parent))
-    }
-
-    fn trigger_current_scan(
-        (session, view): NavigationView,
-        state: &mut NavigatorState,
-        scanner_tx: Sender<ScanCommand>,
-        request: RequestId,
-    ) {
-        let Some(location) = state.current.clone() else {
-            return;
-        };
-        state.listing_request = Some(request);
-        send_or_warn(
-            &scanner_tx,
-            ScanCommand::ScanLocation {
-                view,
-                location,
-                session,
-                pipeline: state.pipeline_config.clone(),
-                load: DirectoryLoadOptions::default(),
-                request,
-            },
-            "trigger location scan",
-        );
-    }
-
-    fn trigger_current_refresh_scan(
-        (session, view): NavigationView,
-        state: &mut NavigatorState,
-        scanner_tx: Sender<ScanCommand>,
-        request: RequestId,
-    ) {
-        let Some(location) = state.current.clone() else {
-            return;
-        };
-        state.listing_request = Some(request);
-        send_or_warn(
-            &scanner_tx,
-            ScanCommand::RefreshLocation {
-                view,
-                location,
-                session,
-                pipeline: state.pipeline_config.clone(),
-                load: DirectoryLoadOptions::default(),
-                request,
-            },
-            "trigger location refresh",
-        );
     }
 }
 
 impl Actor for Navigator {
-    async fn run(self) {
-        while let Ok(command) = self.commands.recv_async().await {
-            self.handle_command(command).await;
+    async fn run(mut self) {
+        loop {
+            tokio::select! {
+                biased;
+                command = self.commands.recv_async() => match command {
+                    Ok(command) => self.handle_command(command).await,
+                    Err(_) => break,
+                },
+                Ok(result) = self.incoming_results.recv_async() => self.finish_navigation(result).await,
+            }
         }
     }
 

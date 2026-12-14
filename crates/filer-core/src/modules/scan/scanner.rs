@@ -1,6 +1,7 @@
 use flume::Receiver;
 use std::sync::Arc;
 
+use crate::CoreError;
 use crate::actors::read_slots::{ReadKind, ReadSlots};
 use crate::actors::{Actor, WorkTracker};
 use crate::api::event_sink::EventSink;
@@ -10,6 +11,7 @@ use crate::model::location::{LocationRef, LocationRoute};
 use crate::model::registry::NodeRegistry;
 use crate::model::request::{RequestId, ViewId};
 use crate::model::session::SessionId;
+use crate::modules::navigation::navigator::NavigationScan;
 use crate::pipeline::PipelineConfig;
 use crate::services::dir_cache::SharedDirCache;
 use crate::utils::channel::{send_or_warn, send_or_warn_async};
@@ -34,6 +36,15 @@ pub enum ScanCommand {
         pipeline: PipelineConfig,
         load: DirectoryLoadOptions,
         request: RequestId,
+    },
+    #[doc(hidden)]
+    NavigateLocation {
+        view: ViewId,
+        location: LocationRef,
+        session: SessionId,
+        pipeline: PipelineConfig,
+        request: RequestId,
+        completion: NavigationScan,
     },
     RefreshLocation {
         view: ViewId,
@@ -118,6 +129,7 @@ impl Scanner {
             pipeline,
             load,
             request,
+            completion,
         } = scan;
         if !self.work.accepts_new_work(session) {
             return;
@@ -125,24 +137,16 @@ impl Scanner {
         let location = match self.registry.resolve_location_ref(&location_ref) {
             Ok(location) => location,
             Err(error) => {
-                send_or_warn_async(
-                    &self.events_sender,
-                    Event::from_request_error(error, session, request),
-                    "scan resolve",
-                )
-                .await;
+                self.reject(error, session, request, completion.as_ref())
+                    .await;
                 return;
             }
         };
         let route = location.route();
         if matches!(route, LocationRoute::UnsupportedProvider { .. }) {
             if let Err(error) = route.require_direct_path() {
-                send_or_warn_async(
-                    &self.events_sender,
-                    Event::from_request_error(error, session, request),
-                    "scan route",
-                )
-                .await;
+                self.reject(error, session, request, completion.as_ref())
+                    .await;
             }
             return;
         }
@@ -192,6 +196,7 @@ impl Scanner {
                     request,
                     view,
                     refresh_of,
+                    completion: completion.as_ref(),
                 };
                 let parent_location = LocationRef::from(&location);
                 match route {
@@ -231,6 +236,21 @@ impl Scanner {
             });
     }
 
+    async fn reject(
+        &self,
+        error: CoreError,
+        session: SessionId,
+        request: RequestId,
+        completion: Option<&NavigationScan>,
+    ) {
+        let event = Event::from_request_error(error, session, request);
+        if let Some(completion) = completion {
+            completion.complete(request, event, None).await;
+        } else {
+            send_or_warn_async(&self.events_sender, event, "scan rejected").await;
+        }
+    }
+
     fn cancel_scan(&self, session: SessionId, view: Option<ViewId>) {
         self.reads.cancel(session, view);
         if view.is_none() {
@@ -246,6 +266,7 @@ struct ScanRequest {
     pipeline: PipelineConfig,
     load: DirectoryLoadOptions,
     request: RequestId,
+    completion: Option<NavigationScan>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -275,6 +296,29 @@ impl Actor for Scanner {
                             pipeline,
                             load,
                             request,
+                            completion: None,
+                        },
+                        ScanMode::Scan,
+                    )
+                    .await;
+                }
+                ScanCommand::NavigateLocation {
+                    view,
+                    location,
+                    session,
+                    pipeline,
+                    request,
+                    completion,
+                } => {
+                    self.dispatch(
+                        ScanRequest {
+                            location,
+                            session,
+                            view,
+                            pipeline,
+                            load: DirectoryLoadOptions::default(),
+                            request,
+                            completion: Some(completion),
                         },
                         ScanMode::Scan,
                     )
@@ -296,6 +340,7 @@ impl Actor for Scanner {
                             pipeline,
                             load,
                             request,
+                            completion: None,
                         },
                         ScanMode::Refresh,
                     )
@@ -316,6 +361,7 @@ impl Actor for Scanner {
                             pipeline,
                             load: DirectoryLoadOptions::default(),
                             request: RequestId::new(),
+                            completion: None,
                         },
                         ScanMode::WatchRefresh(refresh_of),
                     )

@@ -114,10 +114,10 @@
                 .expect("Channel should not be closed");
 
             match scan_cmd {
-                ScanCommand::ScanLocation { location, .. } => {
+                ScanCommand::NavigateLocation { location, .. } => {
                     assert_eq!(location.descriptor(), Some(expected_location.descriptor()));
                 }
-                _ => panic!("Expected ScanLocation command"),
+                _ => panic!("Expected NavigateLocation command"),
             }
         }
     }

@@ -22,6 +22,7 @@ use crate::model::progress::{
 };
 use crate::model::request::{RequestId, ViewId};
 use crate::model::session::SessionId;
+use crate::modules::navigation::navigator::NavigationScan;
 use crate::pipeline::{GroupedEntries, Pipeline, PipelineConfig};
 use crate::services::dir_cache::SharedDirCache;
 use crate::utils::channel::send_or_warn_async;
@@ -53,6 +54,7 @@ pub(super) struct ScanEvents<'a> {
     pub request: RequestId,
     pub view: ViewId,
     pub refresh_of: Option<RequestId>,
+    pub completion: Option<&'a NavigationScan>,
 }
 
 pub(super) struct ScanResources<'a> {
@@ -251,7 +253,15 @@ impl ScanEvents<'_> {
     }
 
     async fn send(self, event: Event, context: &'static str) {
-        self.slot.send(self.events, event, context).await;
+        if let Some(completion) = self.completion {
+            if self.is_current() {
+                completion
+                    .complete(self.request, event, Some(self.slot.cancel.clone()))
+                    .await;
+            }
+        } else {
+            self.slot.send(self.events, event, context).await;
+        }
     }
 }
 
