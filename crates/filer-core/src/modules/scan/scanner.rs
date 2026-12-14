@@ -4,9 +4,10 @@ use std::sync::Arc;
 use crate::CoreError;
 use crate::actors::read_slots::{ReadKind, ReadSlots};
 use crate::actors::{Actor, WorkTracker};
+use crate::api::commands::Command;
 use crate::api::event_sink::EventSink;
 use crate::api::events::Event;
-use crate::model::directory::{DirectoryLoadMode, DirectoryLoadOptions};
+use crate::model::directory::DirectoryLoadOptions;
 use crate::model::location::{LocationRef, LocationRoute};
 use crate::model::registry::NodeRegistry;
 use crate::model::request::{RequestId, ViewId};
@@ -64,6 +65,29 @@ pub enum ScanCommand {
     },
     Cancel(SessionId, Option<ViewId>),
     Shutdown,
+}
+
+impl ScanCommand {
+    pub(crate) fn from_builtin(command: Command, view: Option<ViewId>) -> Option<Self> {
+        match command {
+            Command::Scan {
+                location,
+                session,
+                pipeline,
+                load,
+                request,
+            } => Some(Self::ScanLocation {
+                view: view.unwrap_or_default(),
+                location,
+                session,
+                pipeline,
+                load,
+                request,
+            }),
+            Command::CancelScan { session } => Some(Self::Cancel(session, view)),
+            _ => None,
+        }
+    }
 }
 
 /// Scanner actor - handles directory traversal
@@ -155,19 +179,14 @@ impl Scanner {
             ScanMode::WatchRefresh(origin) => Some(origin),
             _ => None,
         };
-        let kind = match (mode, &load.mode) {
-            (ScanMode::WatchRefresh(_), _) => ReadKind::WatchRefresh,
-            (
-                _,
-                DirectoryLoadMode::Page {
-                    cursor: Some(_), ..
-                },
-            ) => ReadKind::independent(),
-            _ => {
-                self.reads
-                    .cancel_kind(session, view, ReadKind::WatchRefresh);
-                ReadKind::Primary
-            }
+        let kind = if refresh_of.is_some() {
+            ReadKind::WatchRefresh
+        } else if load.is_continuation() {
+            ReadKind::independent()
+        } else {
+            self.reads
+                .cancel_kind(session, view, ReadKind::WatchRefresh);
+            ReadKind::Primary
         };
         let slot = self.reads.arm(session, view, kind);
         let foreground = (kind == ReadKind::WatchRefresh)

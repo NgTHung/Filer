@@ -31,6 +31,8 @@ pub enum NavCommand {
     Close(SessionId, crate::api::module::CloseAck),
     #[doc(hidden)]
     CloseView((SessionId, ViewId), crate::api::module::CloseAck),
+    #[doc(hidden)]
+    ForegroundScan(ScanCommand),
     /// Navigate to a provider-aware location.
     NavigateToLocation {
         view: ViewId,
@@ -190,7 +192,13 @@ impl Navigator {
         let (location, history_index) =
             match Self::resolve_destination(&self.register, state, destination) {
                 Ok(target) => target,
-                Err(error) => return self.emit_error(error, session, request).await,
+                Err(error) => {
+                    self.emit_error(error, session, request).await;
+                    if let Some(state) = self.sessions.get_mut(&key) {
+                        Self::refresh_invalidated(&self.scanner_tx, key, state);
+                    }
+                    return;
+                }
             };
         // A client may reuse a request ID while the previous scan is still active.
         let generation = RequestId::new();
@@ -287,32 +295,34 @@ impl Navigator {
             } else {
                 Some(send.await)
             };
-            match sent {
-                Some(Ok(())) if loaded => {
-                    let invalidated = pending.invalidated;
-                    state.commit(pending, request);
-                    if invalidated && let Some(location) = state.current_location() {
-                        Self::refresh_watched(&self.scanner_tx, key, state, location, request);
-                    }
-                    self.emit_snapshot(key).await;
-                }
-                Some(Err(error)) => {
-                    tracing::warn!(%error, %request, "navigation result delivery failed")
-                }
-                _ => {}
+            let committed = matches!(sent, Some(Ok(()))) && loaded;
+            if committed {
+                state.commit(pending, request);
+            }
+            if let Some(Err(error)) = sent {
+                tracing::warn!(%error, %request, "navigation result delivery failed");
+            }
+            Self::refresh_invalidated(&self.scanner_tx, key, state);
+            if committed {
+                self.emit_snapshot(key).await;
             }
         }
         // A cancelled scan can release its receiver during Session closure.
         let _ = delivered.send(());
     }
 
-    fn refresh_watched(
+    fn refresh_invalidated(
         scanner: &Sender<ScanCommand>,
         (session, view): NavigationView,
-        state: &NavigatorState,
-        location: &LocationRef,
-        refresh_of: RequestId,
+        state: &mut NavigatorState,
     ) {
+        if !std::mem::take(&mut state.current_invalidated) {
+            return;
+        }
+        let (Some(location), Some(refresh_of)) = (state.current_location(), state.listing_request)
+        else {
+            return;
+        };
         send_or_warn(
             scanner,
             ScanCommand::WatchRefresh {
@@ -328,6 +338,28 @@ impl Navigator {
 
     async fn handle_command(&mut self, command: NavCommand) {
         match command {
+            NavCommand::ForegroundScan(scan) => {
+                match &scan {
+                    ScanCommand::ScanLocation { session, view, .. }
+                    | ScanCommand::Cancel(session, Some(view)) => {
+                        if let Some(state) = self.sessions.get_mut(&(*session, *view)) {
+                            state.discard_pending();
+                        }
+                    }
+                    ScanCommand::Cancel(session, None) => {
+                        for (&(owner, _), state) in &mut self.sessions {
+                            if owner == *session {
+                                state.discard_pending();
+                            }
+                        }
+                    }
+                    _ => {
+                        tracing::warn!(?scan, "unexpected command in foreground scan queue");
+                        return;
+                    }
+                }
+                send_or_warn(&self.scanner_tx, scan, "foreground scan");
+            }
             NavCommand::NavigateToLocation {
                 view,
                 session,
@@ -351,7 +383,7 @@ impl Navigator {
             }
             NavCommand::Refresh(session, request, view) => {
                 let state = self.sessions.entry((session, view)).or_default();
-                state.pending = None;
+                state.discard_pending();
                 let Some(location) = state.current.clone() else {
                     self.emit_error(
                         CoreError::navigation_unavailable("Can't refresh: no current directory"),
@@ -410,17 +442,15 @@ impl Navigator {
                 };
                 let location_id = location.id();
                 for (&key, state) in &mut self.sessions {
-                    // A watch change can arrive before the first listing establishes its origin.
-                    if let Some(pending) = &mut state.pending
-                        && pending.location.identity() == location_id
-                    {
-                        pending.invalidated = true;
-                    }
-                    if let Some(current) = state.current_location()
-                        && current.identity() == location_id
-                        && let Some(refresh_of) = state.listing_request
-                    {
-                        Self::refresh_watched(&self.scanner_tx, key, state, current, refresh_of);
+                    state.current_invalidated |= state
+                        .current_location()
+                        .is_some_and(|current| current.identity() == location_id);
+                    // Refresh only the location the view keeps, so an outgoing refresh cannot
+                    // invalidate the incoming listing's paging cursor.
+                    if let Some(pending) = &mut state.pending {
+                        pending.invalidated |= pending.location.identity() == location_id;
+                    } else {
+                        Self::refresh_invalidated(&self.scanner_tx, key, state);
                     }
                 }
             }
