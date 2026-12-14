@@ -1,7 +1,7 @@
 ---
 id: "REL-016"
 title: "Close superseded and cancelled reads with a correlated terminal result"
-status: "To Do"
+status: In Progress
 priority: "High"
 type: "Bug"
 parent: "core:CORE-027"
@@ -11,7 +11,7 @@ rules: ["CORE-LIBRARY", "SESSION-BOUNDARY", "ACTOR-LONG-WORK"]
 risk: "Medium"
 tags: ["cancellation", "events", "bug", "ready-for-agent"]
 whitepaper: "docs/adr/0001-core-runtime-lifecycle.md"
-last_updated: "2026-12-05"
+last_updated: 2026-12-14
 ---
 
 ## Summary
