@@ -67,10 +67,13 @@ pub struct NodeMeta {
 
 impl NodeEntry {
     /// Create a fully populated local entry from a path.
+    ///
+    /// The Location keeps the requested path after expanding a leading `~` so
+    /// it agrees with entries from local directory listings.
     pub fn from_path(path: PathBuf) -> Result<Self, CoreError> {
         use std::fs;
 
-        let expanded_path = expand_path(path)?;
+        let expanded_path = expand_home(path);
         let metadata = fs::metadata(&expanded_path)
             .map_err(|e| CoreError::from_io_error(e, expanded_path.clone()))?;
         Self::from_metadata(metadata, expanded_path)
@@ -201,17 +204,13 @@ impl NodeEntry {
     }
 }
 
-fn expand_path(path: PathBuf) -> Result<PathBuf, CoreError> {
-    if path.starts_with("~")
+fn expand_home(path: PathBuf) -> PathBuf {
+    if let Ok(relative) = path.strip_prefix("~")
         && let Ok(home) = std::env::var("HOME")
     {
-        return Ok(PathBuf::from(home).join(
-            path.strip_prefix("~")
-                .map_err(|_| CoreError::invalid_input("invalid home-relative path"))?,
-        ));
+        return PathBuf::from(home).join(relative);
     }
-    path.canonicalize()
-        .map_err(|e| CoreError::from_io_error(e, path))
+    path
 }
 
 fn kind_from_metadata(meta: &Metadata, path: &Path) -> NodeKind {
