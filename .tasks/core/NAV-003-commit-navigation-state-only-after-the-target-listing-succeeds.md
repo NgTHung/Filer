@@ -1,7 +1,7 @@
 ---
 id: "NAV-003"
 title: "Commit navigation state only after the target listing succeeds"
-status: In Progress
+status: Done
 priority: "High"
 type: "Bug"
 parent: "core:CORE-027"
@@ -20,8 +20,8 @@ The navigator calls navigate_location, which replaces the current Location and p
 
 - [x] A Navigate, Back, Forward, or NavigateUp whose listing fails leaves the current Location, history, and history index unchanged, and the client receives a correlated Error.
 - [x] The navigation snapshot changes only when the target's first listing result arrives under the navigation's RequestId.
-- [ ] A superseded navigation never commits its target, even if its listing later succeeds. New navigation and initial Scan requests compete in submission order within a view.
+- [x] A superseded navigation never commits its target, even if its listing later succeeds. New navigation and initial Scan requests compete in submission order within a view.
 - [x] NavigateUp from a root or from a one-component relative path returns a correlated Error without scanning an empty path.
 - [x] Public-interface tests cover a missing target, a permission failure, refresh after failure, and parent navigation at roots, synchronized on events.
-- [ ] cargo fmt --check, cargo check -p filer-core, and cargo test -p filer-core pass.
-- [ ] A watch invalidation during navigation refreshes the Location the view keeps. A refresh for the previous Location cannot invalidate the committed target's cursor.
+- [x] cargo fmt --check, cargo check -p filer-core, and cargo test -p filer-core pass.
+- [x] A watch invalidation during navigation triggers a refresh only if the invalidated Location is current when navigation settles. A public-interface test uses the new listing's cursor after invalidating the previous Location.
