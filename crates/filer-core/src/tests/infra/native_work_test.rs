@@ -49,13 +49,15 @@ impl crate::Module for NativeRead {
         assert!(
             ctx.actors
                 .work_tracker()
-                .spawn_read(session, cancelled, async {
-                    native::spawn_blocking(move || {
+                .spawn_read(session, cancelled.clone(), async move {
+                    let job = native::spawn_blocking(move || {
                         entered.send(()).unwrap();
                         released.recv().unwrap();
-                    })
-                    .await
-                    .unwrap();
+                    });
+                    tokio::select! {
+                        _ = cancelled.cancelled() => {}
+                        result = job => result.unwrap(),
+                    }
                 })
         );
     }

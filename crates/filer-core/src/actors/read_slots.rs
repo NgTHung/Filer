@@ -2,23 +2,32 @@
 //!
 //! Each actor owns its slots so replacing a read can stop only work that
 //! produces the same view result. The worker holds its slot until it publishes
-//! its result or Session closure drops its future.
+//! its terminal event. The slot commits one event before awaiting queue
+//! capacity so cancellation and backpressure cannot cause a second result.
 //!
 //! Scopes can be replaceable by purpose or independent of one another. A
 //! waiting refresh observes the foreground slot leaving, so its provider
 //! listing can start even if the foreground request ends in an error.
+//!
+//! ```
+//! use filer_core::{Command, ViewId};
+//! use filer_core::model::session::SessionId;
+//! let cancel = Command::CancelScan { session: SessionId::DEFAULT }.in_view(ViewId(2));
+//! assert!(matches!(cancel, Command::InView { view: ViewId(2), .. }));
+//! ```
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use rapidhash::RapidHashMap;
 use tokio::sync::oneshot;
 
+use crate::actors::WorkTracker;
 use crate::actors::cancel::CancellationToken;
 use crate::api::event_sink::EventSink;
 use crate::model::session::SessionId;
 use crate::utils::channel::send_or_warn_async;
-use crate::{Event, ViewId};
+use crate::{CoreError, Event, RequestId, ViewId};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum ReadKind {
@@ -48,16 +57,27 @@ struct ActiveRead {
 #[derive(Clone, Default)]
 pub(crate) struct ReadSlots(Arc<Mutex<Slots>>);
 
-pub(crate) struct ReadSlot {
+#[derive(Clone)]
+pub(crate) struct ReadSlot(Arc<ReadState>);
+
+struct ReadState {
     slots: ReadSlots,
     key: ReadKey,
-    pub(crate) cancel: CancellationToken,
+    cancel: CancellationToken,
+    request: RequestId,
+    settled: AtomicBool,
 }
 
 impl ReadSlots {
-    pub(crate) fn arm(&self, session: SessionId, view: ViewId, kind: ReadKind) -> ReadSlot {
+    pub(crate) fn arm(
+        &self,
+        session: SessionId,
+        view: ViewId,
+        kind: ReadKind,
+        request: RequestId,
+        cancel: CancellationToken,
+    ) -> ReadSlot {
         let key = (session, view, kind);
-        let cancel = CancellationToken::new();
         let active = ActiveRead {
             cancel: cancel.clone(),
             finished: None,
@@ -65,11 +85,13 @@ impl ReadSlots {
         if let Some(old) = self.lock().insert(key, active) {
             old.cancel.cancel();
         }
-        ReadSlot {
+        ReadSlot(Arc::new(ReadState {
             slots: self.clone(),
             key,
             cancel,
-        }
+            request,
+            settled: AtomicBool::new(false),
+        }))
     }
 
     /// Release a waiting refresh when the foreground read leaves its slot,
@@ -122,27 +144,104 @@ impl ReadSlots {
 }
 
 impl ReadSlot {
-    pub(crate) fn is_current(&self) -> bool {
-        !self.cancel.is_cancelled()
+    pub(crate) fn cancel(&self) -> &CancellationToken {
+        &self.0.cancel
     }
 
-    pub(crate) async fn send(&self, events: &EventSink, event: Event, context: &'static str) {
+    pub(crate) fn is_current(&self) -> bool {
+        !self.cancel().is_cancelled()
+    }
+
+    pub(crate) async fn spawn<F>(
+        &self,
+        work: &WorkTracker,
+        events: &EventSink,
+        run: impl FnOnce(ReadSlot, EventSink) -> F,
+    ) where
+        F: Future<Output = ()> + Send + 'static,
+    {
+        let slot = self.clone();
+        let sink = events.clone();
+        let future = run(slot.clone(), sink.clone());
+        if !work.spawn_read(self.0.key.0, self.cancel().clone(), async move {
+            future.await;
+            slot.settle(&sink, None, "settle read worker").await;
+        }) {
+            self.finish_cancelled(events).await;
+        }
+    }
+
+    pub(crate) async fn send_partial(
+        &self,
+        events: &EventSink,
+        event: Event,
+        context: &'static str,
+    ) {
         tokio::select! {
             biased;
-            _ = self.cancel.cancelled() => {}
+            _ = self.cancel().cancelled() => {}
             _ = send_or_warn_async(events, event, context) => {}
         }
     }
 
+    pub(crate) async fn finish(
+        &self,
+        events: &EventSink,
+        event: Event,
+        context: &'static str,
+    ) -> bool {
+        self.settle(events, Some(event), context).await
+    }
+
+    pub(crate) async fn finish_cancelled(&self, events: &EventSink) {
+        self.cancel().cancel();
+        self.settle(events, None, "emit read cancellation").await;
+    }
+
+    pub(crate) fn cancelled_event(&self) -> Event {
+        Event::from_request_error(CoreError::cancelled(), self.0.key.0, self.0.request)
+    }
+
+    async fn settle(
+        &self,
+        events: &EventSink,
+        event: Option<Event>,
+        context: &'static str,
+    ) -> bool {
+        if self.0.settled.swap(true, Ordering::AcqRel) {
+            return false;
+        }
+        let (event, completed) = match event {
+            Some(event) if self.is_current() => (event, true),
+            _ if !self.is_current() => (self.cancelled_event(), false),
+            _ => (
+                Event::from_request_error(
+                    CoreError::actor("read worker", "Read ended without producing a result"),
+                    self.0.key.0,
+                    self.0.request,
+                ),
+                false,
+            ),
+        };
+        match events.send_async(event).await {
+            Ok(()) => completed,
+            Err(error) => {
+                tracing::warn!(%error, context, request = %self.0.request, "read event delivery failed");
+                false
+            }
+        }
+    }
+
     pub(crate) fn is_latest(&self) -> bool {
-        self.slots
+        self.0
+            .slots
             .lock()
-            .get(&self.key)
-            .is_some_and(|active| active.cancel.same_instance(&self.cancel))
+            .get(&self.0.key)
+            .is_some_and(|active| active.cancel.same_instance(self.cancel()))
     }
 }
 
-impl Drop for ReadSlot {
+impl Drop for ReadState {
     fn drop(&mut self) {
         let mut slots = self.slots.lock();
         if slots

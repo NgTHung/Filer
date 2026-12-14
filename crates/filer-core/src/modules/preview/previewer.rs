@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use flume::Receiver;
 
-use crate::actors::read_slots::{ReadKind, ReadSlots};
+use crate::actors::read_slots::{ReadKind, ReadSlot, ReadSlots};
 use crate::actors::{Actor, WorkTracker};
 use crate::api::event_sink::EventSink;
 use crate::api::events::Event;
@@ -17,7 +17,7 @@ use crate::services::preview::PreviewCache;
 use crate::utils::channel::{send_or_warn, send_or_warn_async};
 use crate::vfs::context::ProviderCx;
 use crate::vfs::provider::FsProvider;
-use crate::{MetadataRegistry, PreviewOptions, PreviewRegistry};
+use crate::{ErrorCode, MetadataRegistry, PreviewOptions, PreviewRegistry};
 
 /// Commands for previewer actor
 #[derive(Debug, Clone)]
@@ -134,7 +134,13 @@ impl Previewer {
         session: SessionId,
         request: RequestId,
     ) {
-        let slot = self.reads.arm(session, view, ReadKind::Primary);
+        let slot = self.reads.arm(
+            session,
+            view,
+            ReadKind::Primary,
+            request,
+            Default::default(),
+        );
         let Some((location, path)) = self
             .resolve_location_path(&location_ref, session, request, "previewer: resolve")
             .await
@@ -150,64 +156,64 @@ impl Previewer {
                 session,
                 request,
             };
-            slot.send(&self.events, event, "previewer: cache hit").await;
+            if self.work.accepts_new_work(session) {
+                slot.finish(&self.events, event, "previewer: cache hit")
+                    .await;
+            } else {
+                slot.finish_cancelled(&self.events).await;
+            }
             return;
         }
 
-        let events = self.events.clone();
         let preview_registry = self.preview_registry.clone();
         let provider = self.provider.clone();
         let cache = self.cache.clone();
         let opts = options.unwrap_or_default();
 
-        self.work
-            .spawn_read(session, slot.cancel.clone(), async move {
-                if !slot.is_current() {
-                    return;
-                }
+        slot.spawn(&self.work, &self.events, |slot, events| async move {
+            if !slot.is_current() {
+                return;
+            }
 
-                let cx = ProviderCx::with_cancel(&slot.cancel);
-                let result = cx
-                    .race(
-                        provider.scheme(),
-                        preview_registry.generate_with_options(
-                            &path,
-                            &opts,
-                            provider.as_ref(),
-                            &cx,
-                        ),
-                    )
-                    .await;
+            let cx = ProviderCx::with_cancel(slot.cancel());
+            let result = cx
+                .race(
+                    provider.scheme(),
+                    preview_registry.generate_with_options(&path, &opts, provider.as_ref(), &cx),
+                )
+                .await;
 
-                if !slot.is_current() {
-                    return;
-                }
+            if !slot.is_current() {
+                return;
+            }
 
-                match result {
-                    Ok(preview) => {
-                        if let Ok(mut c) = cache.lock() {
-                            c.put(path, preview.clone());
-                        }
-                        let event = Event::PreviewReady {
-                            location,
-                            preview,
-                            session,
-                            request,
-                        };
-                        slot.send(&events, event, "preview ready").await;
+            match result {
+                Ok(preview) => {
+                    if let Ok(mut c) = cache.lock() {
+                        c.put(path, preview.clone());
                     }
-                    Err(e) => {
-                        let reason = e.to_string();
-                        let event = Event::PreviewFailed {
-                            location,
-                            reason,
-                            session,
-                            request,
-                        };
-                        slot.send(&events, event, "preview failed").await;
-                    }
+                    let event = Event::PreviewReady {
+                        location,
+                        preview,
+                        session,
+                        request,
+                    };
+                    slot.finish(&events, event, "preview ready").await;
                 }
-            });
+                Err(e) if e.code() == ErrorCode::Cancelled => slot.finish_cancelled(&events).await,
+                Err(e) => {
+                    let reason = e.to_string();
+                    let event = Event::PreviewFailed {
+                        location,
+                        reason,
+                        session,
+                        request,
+                    };
+                    slot.finish(&events, event, "preview failed").await;
+                }
+            }
+        })
+        .await;
     }
 
     async fn resolve_location_path(
@@ -253,13 +259,20 @@ impl Previewer {
         session: SessionId,
         view: Option<ViewId>,
         kind: ReadKind,
-    ) -> crate::actors::read_slots::ReadSlot {
+        request: RequestId,
+    ) -> ReadSlot {
         let kind = if view.is_some() {
             kind
         } else {
             ReadKind::independent()
         };
-        self.reads.arm(session, view.unwrap_or_default(), kind)
+        self.reads.arm(
+            session,
+            view.unwrap_or_default(),
+            kind,
+            request,
+            Default::default(),
+        )
     }
 
     async fn dispatch_metadata(
@@ -269,7 +282,7 @@ impl Previewer {
         session: SessionId,
         request: RequestId,
     ) {
-        let slot = self.metadata_slot(session, view, ReadKind::Metadata);
+        let slot = self.metadata_slot(session, view, ReadKind::Metadata, request);
         let Some((location, path)) = self
             .resolve_location_path(
                 &location_ref,
@@ -282,38 +295,37 @@ impl Previewer {
             return;
         };
 
-        let events = self.events.clone();
         let provider = self.provider.clone();
 
-        self.work
-            .spawn_read(session, slot.cancel.clone(), async move {
-                if !slot.is_current() {
-                    return;
+        slot.spawn(&self.work, &self.events, |slot, events| async move {
+            if !slot.is_current() {
+                return;
+            }
+            let cx = ProviderCx::with_cancel(slot.cancel());
+            match cx
+                .race(provider.scheme(), provider.metadata(&path, &cx))
+                .await
+            {
+                Ok(file_node) => {
+                    let event = Event::MetadataLoaded {
+                        location,
+                        meta: file_node.meta,
+                        session,
+                        request,
+                    };
+                    slot.finish(&events, event, "metadata loaded").await;
                 }
-                let cx = ProviderCx::with_cancel(&slot.cancel);
-                match cx
-                    .race(provider.scheme(), provider.metadata(&path, &cx))
-                    .await
-                {
-                    Ok(file_node) => {
-                        let event = Event::MetadataLoaded {
-                            location,
-                            meta: file_node.meta,
-                            session,
-                            request,
-                        };
-                        slot.send(&events, event, "metadata loaded").await;
-                    }
-                    Err(e) => {
-                        slot.send(
-                            &events,
-                            Event::from_request_error(e, session, request),
-                            "metadata error",
-                        )
-                        .await;
-                    }
+                Err(e) => {
+                    slot.finish(
+                        &events,
+                        Event::from_request_error(e, session, request),
+                        "metadata error",
+                    )
+                    .await;
                 }
-            });
+            }
+        })
+        .await;
     }
 
     async fn dispatch_extended_metadata(
@@ -323,7 +335,7 @@ impl Previewer {
         session: SessionId,
         request: RequestId,
     ) {
-        let slot = self.metadata_slot(session, view, ReadKind::ExtendedMetadata);
+        let slot = self.metadata_slot(session, view, ReadKind::ExtendedMetadata, request);
         let Some((location, path)) = self
             .resolve_location_path(
                 &location_ref,
@@ -336,70 +348,68 @@ impl Previewer {
             return;
         };
 
-        let events = self.events.clone();
         let metadata_registry = self.metadata_registry.clone();
         let provider = self.provider.clone();
 
-        self.work
-            .spawn_read(session, slot.cancel.clone(), async move {
-                if !slot.is_current() {
-                    return;
-                }
+        slot.spawn(&self.work, &self.events, |slot, events| async move {
+            if !slot.is_current() {
+                return;
+            }
 
-                let cx = ProviderCx::with_cancel(&slot.cancel);
-                // Tier 1: extension-based MIME detection (zero I/O).
-                // Upgrade to magic bytes if extension is ambiguous.
-                let mime = {
-                    let ext_info = MimeDetector::detect_from_path(&path);
-                    if ext_info.confidence == crate::services::mime::DetectionConfidence::Definitive
-                    {
-                        ext_info
-                    } else {
-                        let header = cx
-                            .race(
-                                provider.scheme(),
-                                provider.read_header(&path, MAGIC_BYTE_WINDOW, &cx),
-                            )
-                            .await
-                            .ok();
-                        MimeDetector::detect_with_strategy(
-                            &path,
-                            header.as_deref(),
-                            crate::services::mime::DetectionStrategy::ExtensionWithFallback,
+            let cx = ProviderCx::with_cancel(slot.cancel());
+            // Tier 1: extension-based MIME detection (zero I/O).
+            // Upgrade to magic bytes if extension is ambiguous.
+            let mime = {
+                let ext_info = MimeDetector::detect_from_path(&path);
+                if ext_info.confidence == crate::services::mime::DetectionConfidence::Definitive {
+                    ext_info
+                } else {
+                    let header = cx
+                        .race(
+                            provider.scheme(),
+                            provider.read_header(&path, MAGIC_BYTE_WINDOW, &cx),
                         )
-                    }
-                };
-
-                if !slot.is_current() {
-                    return;
-                }
-
-                match cx
-                    .race(
-                        provider.scheme(),
-                        metadata_registry.extract(&path, &mime, provider.as_ref(), &cx),
+                        .await
+                        .ok();
+                    MimeDetector::detect_with_strategy(
+                        &path,
+                        header.as_deref(),
+                        crate::services::mime::DetectionStrategy::ExtensionWithFallback,
                     )
-                    .await
-                {
-                    Ok(extended) => {
-                        let event = Event::ExtendedMetadataLoaded {
-                            location,
-                            extended,
-                            session,
-                            request,
-                        };
-                        slot.send(&events, event, "extended metadata").await;
-                    }
-                    Err(e) => {
-                        slot.send(
-                            &events,
-                            Event::from_request_error(e, session, request),
-                            "extended metadata error",
-                        )
-                        .await;
-                    }
                 }
-            });
+            };
+
+            if !slot.is_current() {
+                return;
+            }
+
+            match cx
+                .race(
+                    provider.scheme(),
+                    metadata_registry.extract(&path, &mime, provider.as_ref(), &cx),
+                )
+                .await
+            {
+                Ok(extended) => {
+                    let event = Event::ExtendedMetadataLoaded {
+                        location,
+                        extended,
+                        session,
+                        request,
+                    };
+                    slot.finish(&events, event, "extended metadata").await;
+                }
+                Err(e) => {
+                    slot.finish(
+                        &events,
+                        Event::from_request_error(e, session, request),
+                        "extended metadata error",
+                    )
+                    .await;
+                }
+            }
+        })
+        .await;
     }
 }
 

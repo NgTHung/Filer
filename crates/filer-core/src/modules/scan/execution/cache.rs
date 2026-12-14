@@ -103,6 +103,7 @@ pub(in crate::modules::scan) async fn scan_cached(scan: &CacheScan<'_>) -> bool 
                         scan_target(scan.path, Some(scan.parent_location)),
                     ))
                     .await;
+                scan.events.cancelled().await;
             }
             Err(error) => {
                 if scan.events.is_current() {

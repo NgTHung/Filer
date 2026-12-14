@@ -24,7 +24,10 @@ impl GitStatusBackend for LateGitBackend {
         if parent == self.held {
             let (release, resume) = oneshot::channel();
             self.entered.send((cancel.clone(), release)).unwrap();
-            resume.await.unwrap();
+            tokio::select! {
+                result = resume => result.unwrap(),
+                _ = cancel.cancelled() => {}
+            }
             self.returned.send(()).unwrap();
         }
         Ok(GitStatusResult {
@@ -89,20 +92,45 @@ async fn git_replaces_only_its_own_view_and_rejects_a_late_result() {
         .unwrap();
     let replacement = send_status(&b, ViewId(1));
     timeout(TIMEOUT, cancel.cancelled()).await.unwrap();
-    release.send(()).unwrap();
     timeout(TIMEOUT, backend_done.recv_async())
         .await
         .unwrap()
         .unwrap();
-    next_event(&events, |event| {
-        assert!(!is_result(event, stale));
-        is_result(event, replacement)
+    assert!(release.is_closed());
+    let mut pending = std::collections::HashSet::from([stale, replacement]);
+    while !pending.is_empty() {
+        let event = next_event(&events, |event| read_terminal(event).is_some()).await;
+        let (owner, request) = read_terminal(&event).unwrap();
+        assert_eq!(owner, session);
+        assert!(
+            pending.remove(&request),
+            "duplicate or unexpected result: {event:?}"
+        );
+        if request == stale {
+            assert_cancelled(&event);
+        } else {
+            assert!(is_result(&event, replacement), "{event:?}");
+        }
+    }
+
+    let closing = send_status(&a, ViewId(1));
+    let (_cancel, _release) = timeout(TIMEOUT, status.recv_async())
+        .await
+        .unwrap()
+        .unwrap();
+    core.send(Command::DestroySession(session)).unwrap();
+    let event = next_event(&events, |event| {
+        read_terminal(event).is_some() || matches!(event, Event::SessionDestroyed(_))
     })
     .await;
-    let fence = send_status(&b, ViewId(2));
-    next_event(&events, |event| {
-        assert!(!is_result(event, stale));
-        is_result(event, fence)
+    assert_eq!(read_terminal(&event), Some((session, closing)));
+    assert_cancelled(&event);
+    let event = next_event(&events, |event| {
+        read_terminal(event).is_some() || matches!(event, Event::SessionDestroyed(_))
     })
     .await;
+    assert!(
+        matches!(event, Event::SessionDestroyed(owner) if owner == session),
+        "{event:?}"
+    );
 }

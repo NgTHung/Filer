@@ -162,7 +162,7 @@ impl Module for NavigationModule {
             NavCommand::CloseView,
         );
 
-        handlers.on_cleanup("navigator", self.nav_tx.clone(), NavCommand::Close);
+        handlers.on_navigation_cleanup("navigator", self.nav_tx.clone(), NavCommand::Close);
 
         let navigator = Navigator::new(
             nav_rx,

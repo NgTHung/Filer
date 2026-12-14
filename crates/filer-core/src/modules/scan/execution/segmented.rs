@@ -69,6 +69,7 @@ pub(in crate::modules::scan) async fn scan_segmented_location(
                     scan_target(target, Some(&parent)),
                 ))
                 .await;
+            scan_events.cancelled().await;
             return;
         }
         Err(e) => {
