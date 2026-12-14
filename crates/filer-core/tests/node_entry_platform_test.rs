@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::process::Command;
 
 use filer_core::{LocationRef, NodeEntry};
 
@@ -33,16 +34,43 @@ fn node_entry_expands_home_relative_paths() {
 
     let home = tempfile::tempdir().unwrap();
     std::fs::write(home.path().join("entry.txt"), b"entry").unwrap();
-    let output = std::process::Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "node_entry_expands_home_relative_paths",
-            "--nocapture",
-        ])
-        .env("HOME", home.path())
-        .env(TEST_HOME, home.path())
-        .output()
-        .unwrap();
+    run_isolated("node_entry_expands_home_relative_paths", |command| {
+        command.env("HOME", home.path()).env(TEST_HOME, home.path());
+    });
+}
+
+#[test]
+fn node_entry_resolves_directory_names_for_dot_paths() {
+    const TEST_CWD: &str = "FILER_NODE_ENTRY_TEST_CWD";
+
+    if std::env::var_os(TEST_CWD).is_some() {
+        for path in [PathBuf::from("."), PathBuf::from("child").join("..")] {
+            let entry = NodeEntry::from_path(path.clone()).unwrap();
+            assert_eq!(entry.location, LocationRef::local(&path));
+            assert_eq!(entry.name, ".hidden", "{path:?}");
+            assert!(entry.is_dir());
+            #[cfg(unix)]
+            assert!(entry.meta.hidden, "{path:?}");
+        }
+        return;
+    }
+
+    let root = tempfile::tempdir().unwrap();
+    let directory = root.path().join(".hidden");
+    std::fs::create_dir_all(directory.join("child")).unwrap();
+    run_isolated(
+        "node_entry_resolves_directory_names_for_dot_paths",
+        |command| {
+            command.current_dir(&directory).env(TEST_CWD, "1");
+        },
+    );
+}
+
+fn run_isolated(test: &str, configure: impl FnOnce(&mut Command)) {
+    let mut command = Command::new(std::env::current_exe().unwrap());
+    command.args(["--exact", test, "--nocapture"]);
+    configure(&mut command);
+    let output = command.output().unwrap();
     assert!(
         output.status.success(),
         "{}\n{}",
