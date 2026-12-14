@@ -6,7 +6,7 @@ pub mod router;
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use tokio::sync::Notify;
 use tokio::task::{JoinHandle, JoinSet};
@@ -61,6 +61,24 @@ struct WorkTrackerInner {
     sessions: OnceLock<SessionManager>,
     state: Mutex<WorkState>,
     notify: Notify,
+}
+
+// A panic must release the worker's token without waiting for shutdown.
+struct WorkRegistration {
+    owner: Weak<WorkTrackerInner>,
+    id: u64,
+}
+
+impl Drop for WorkRegistration {
+    fn drop(&mut self) {
+        if let Some(inner) = self.owner.upgrade() {
+            let mut state = inner
+                .state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            state.tokens.remove(&self.id);
+        }
+    }
 }
 
 /// Tracks command work that outlives an actor's command loop.
@@ -192,16 +210,10 @@ impl WorkTracker {
 
         let id = state.next_id.fetch_add(1, Ordering::Relaxed);
         state.tokens.insert(id, token);
-        let weak = Arc::downgrade(&self.inner);
+        let owner = Arc::downgrade(&self.inner);
         state.tasks.spawn(async move {
+            let _registration = WorkRegistration { owner, id };
             future.await;
-            if let Some(inner) = weak.upgrade() {
-                let mut state = inner
-                    .state
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
-                state.tokens.remove(&id);
-            }
         });
         true
     }
