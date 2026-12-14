@@ -1,7 +1,7 @@
 ---
 id: "VFS-003"
 title: "Return requested local locations from LocalFs metadata"
-status: Done
+status: In Progress
 priority: "High"
 type: "Bug"
 milestone: "0.3.1"
@@ -20,6 +20,7 @@ Clients use Locations to match metadata with directory rows. Canonicalization ca
 - [x] LocalFs::metadata and LocalFs listings report the same location for one entry reached through a symlinked ancestor, with a test that runs on every platform.
 - [x] Home-relative expansion in NodeEntry::from_path keeps working, with a test.
 - [x] The macOS and Windows ignore on test_local_fs_metadata is removed and it passes in CI on Linux, Windows, and macOS.
+- [ ] Metadata for `.` and paths ending in `..` uses the resolved directory name for display and Unix hidden status while preserving the requested Location. Tests cover both forms.
 
 ## Verification
 
