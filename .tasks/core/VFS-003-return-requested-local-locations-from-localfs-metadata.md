@@ -1,7 +1,7 @@
 ---
 id: "VFS-003"
 title: "Return requested local locations from LocalFs metadata"
-status: In Progress
+status: Done
 priority: "High"
 type: "Bug"
 milestone: "0.3.1"
@@ -20,10 +20,12 @@ Clients use Locations to match metadata with directory rows. Canonicalization ca
 - [x] LocalFs::metadata and LocalFs listings report the same location for one entry reached through a symlinked ancestor, with a test that runs on every platform.
 - [x] Home-relative expansion in NodeEntry::from_path keeps working, with a test.
 - [x] The macOS and Windows ignore on test_local_fs_metadata is removed and it passes in CI on Linux, Windows, and macOS.
-- [ ] Metadata for `.` and paths ending in `..` uses the resolved directory name for display and Unix hidden status while preserving the requested Location. Tests cover both forms.
+- [x] Metadata for `.` and paths ending in `..` uses the resolved directory name for display and Unix hidden status while preserving the requested Location. Tests cover both forms.
 
 ## Verification
 
 The linked-directory regression reproduced the mismatch on Linux before the fix. It uses a symlink on Unix and a junction on Windows. The home-expansion test supplies `HOME` in a subprocess to isolate its environment from other tests.
 
-The local workspace test suite passed with all features and `filer-app` excluded. The Linux, macOS, and Windows CI test steps passed on a validation branch based on `origin/main` with the VFS-003 changes applied. That branch allows the existing `large_enum_variant` lint in its test matrix. The separate feature checker ran strict Clippy and reported failures in its minimal and default configurations. Both configurations passed their test phases. [CI run](https://github.com/NgTHung/Filer/actions/runs/49316071900)
+The initial Linux, macOS, and Windows CI test steps passed on a validation branch based on `origin/main` with the VFS-003 changes applied. That run allowed the existing `large_enum_variant` lint in its test matrix. The separate feature checker ran strict Clippy and reported failures in its minimal and default configurations. Both configurations passed their test phases. [Initial CI run](https://github.com/NgTHung/Filer/actions/runs/49316071900)
+
+The review regression test looks up `.` and `child/..` from a directory named `.hidden` and checks the Location, name, and Unix hidden flag. The local workspace tests passed with all features and `filer-app` excluded. Focused local provider and node entry tests passed in CI on Linux, macOS, and Windows. [Follow-up CI run](https://github.com/NgTHung/Filer/actions/runs/49320442186)
