@@ -1,14 +1,14 @@
 ---
 id: "VFS-003"
 title: "Return requested local locations from LocalFs metadata"
-status: "To Do"
+status: In Progress
 priority: "High"
 type: "Bug"
 milestone: "0.3.1"
 risk: "Medium"
 impact: "One local file can carry two identities, so selection, cache, and decoration lookups keyed by location can miss on macOS and through symlinked folders."
 tags: ["bug", "vfs", "location", "portability", "ready-for-agent"]
-last_updated: "2026-10-02"
+last_updated: 2026-12-14
 ---
 
 ## Summary
