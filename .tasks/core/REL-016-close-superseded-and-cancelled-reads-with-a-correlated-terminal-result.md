@@ -1,7 +1,7 @@
 ---
 id: "REL-016"
 title: "Close superseded and cancelled reads with a correlated terminal result"
-status: Done
+status: In Progress
 priority: "High"
 type: "Bug"
 parent: "core:CORE-027"
@@ -16,16 +16,19 @@ last_updated: 2026-12-14
 
 ## Summary
 
-A read that Core supersedes or cancels emits nothing, so a client cannot tell a pending request from a dropped one. A 2026-12-05 probe scanned /a and then /b in one Session; request /a received no DirectoryLoaded and no Error. Mutations already end with OperationComplete or a correlated Error. Give every accepted scan, preview, metadata, search, and Git status request exactly one terminal result, using a correlated Error with code Cancelled for superseded and cancelled work, and emit it from the shared read-slot module that REL-009 introduces.
+Clients need to distinguish a pending read from a cancelled or failed one. Give every accepted client scan, navigation listing, preview, metadata load, extended metadata load, search, and Git status request exactly one terminal result. A stalled stream or a worker panic must not leave a request pending. Core assigns its own IDs to watch refreshes, so cancellation of a refresh must not report an error for an unknown client request.
 
 ## Acceptance Criteria
 
-- [x] Every accepted scan, preview, metadata, extended-metadata, search, and Git status request ends with exactly one correlated terminal event: its result, an Error, or a Cancelled Error.
-- [x] Superseded, explicitly cancelled, and Session-closed reads emit a Cancelled Error carrying their Request identity, and no result event follows it.
+- [ ] Every accepted client scan, preview, metadata, extended-metadata, search, and Git status request ends with exactly one correlated terminal event: its result, an Error, or a Cancelled Error.
+- [ ] Superseded, explicitly cancelled, and Session-closed reads emit a Cancelled Error carrying their Request identity, and no result event follows it.
 - [x] The terminal Cancelled event is emitted from the shared read-slot module rather than repeated in each actor.
 - [x] Public-interface tests use provider barriers to cover supersession, explicit cancel, Session close, and a result that races cancellation.
-- [x] docs/core-api.md states the terminal guarantee for reads beside the existing mutation guarantee.
-- [x] cargo fmt --check, cargo check -p filer-core, and cargo test -p filer-core pass.
+- [ ] A stalled listing open or batch read releases its provider future on supersession, explicit cancellation or Session closure. Its cancellation reaches the client before SessionDestroyed.
+- [ ] A read worker panic settles a pending request with a correlated ActorFailed error before SessionDestroyed and remains visible at shutdown. A committed result cannot be duplicated.
+- [ ] Cancelling an internal watch refresh emits no Cancelled error. Client requests retain their own results.
+- [ ] docs/core-api.md defines read acceptance, navigation and continuation results, progress, and watch cancellation alongside the terminal guarantee.
+- [ ] cargo fmt --check, cargo check -p filer-core, and cargo test -p filer-core pass.
 
 ## Evidence
 
