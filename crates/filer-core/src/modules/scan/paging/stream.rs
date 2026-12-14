@@ -58,6 +58,7 @@ fn batch_size(config: &PipelineConfig, shortfall: usize) -> usize {
 ///
 /// Returns `Ok(None)` when cancellation interrupted the walk.
 pub(crate) async fn take_page(
+    scheme: &str,
     mut stream: Box<dyn DirectoryStream>,
     mut pending: VecDeque<NodeEntry>,
     mut exhausted: bool,
@@ -75,7 +76,9 @@ pub(crate) async fn take_page(
             return Ok(None);
         }
         let shortfall = target - pending.len();
-        let batch = stream.next_batch(batch_size(config, shortfall), cx).await?;
+        let batch = cx
+            .race(scheme, stream.next_batch(batch_size(config, shortfall), cx))
+            .await?;
         exhausted = batch.end_of_directory;
         for entry in batch.entries {
             if let Some(kept) = pipeline.filter_entry(entry) {
