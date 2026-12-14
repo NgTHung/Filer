@@ -101,14 +101,24 @@ async fn a_panic_after_delivery_cannot_add_a_second_terminal() {
         work.shutdown().await.unwrap_err().code(),
         ErrorCode::ActorFailed
     );
+    assert!(
+        !slot.cancel().is_cancelled(),
+        "shutdown retained a failed worker"
+    );
     assert!(receiver.is_empty());
 }
 
 #[tokio::test]
-async fn a_read_refused_by_the_tracker_is_cancelled_once() {
+async fn a_read_refused_during_session_close_is_cancelled_once() {
+    use crate::api::session_manager::SessionManager;
+    use crate::model::registry::NodeRegistry;
+
     let work = crate::actors::WorkTracker::new();
-    work.shutdown().await.unwrap();
-    let session = SessionId::new();
+    let (sender, receiver) = flume::unbounded();
+    let sessions = SessionManager::new(NodeRegistry::new());
+    let session = sessions.create_session(sender.clone());
+    sessions.begin_close(session).unwrap();
+    work.set_sessions(sessions);
     let request = RequestId::new();
     let slot = ReadSlots::default().arm(
         session,
@@ -117,7 +127,6 @@ async fn a_read_refused_by_the_tracker_is_cancelled_once() {
         request,
         Default::default(),
     );
-    let (sender, receiver) = flume::unbounded();
     slot.spawn(&work, &sender.into(), |_, _| async {
         panic!("refused read ran")
     })
