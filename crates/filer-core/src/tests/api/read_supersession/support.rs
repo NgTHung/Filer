@@ -6,7 +6,8 @@ use std::time::Duration;
 use crate::model::session::SessionId;
 use crate::vfs::watch::{FsChange, WatchHandle, WatchProvider};
 use crate::{
-    Capabilities, CoreError, Event, FsProvider, LocalFs, NodeEntry, ProviderCx, RequestId,
+    Capabilities, CoreError, DirectoryStream, Event, FsProvider, ListingBatch, ListingOptions,
+    LocalFs, NodeEntry, ProviderCx, RequestId,
 };
 use tokio::sync::oneshot;
 use tokio::time::timeout;
@@ -17,6 +18,8 @@ pub const TIMEOUT: Duration = Duration::from_secs(3);
 pub enum Call {
     Copy,
     List,
+    OpenListing,
+    NextBatch,
     Metadata,
     Preview,
 }
@@ -84,6 +87,29 @@ struct Gate {
     release: oneshot::Receiver<()>,
 }
 
+impl Gate {
+    async fn wait(self) {
+        self.entered.send(()).unwrap();
+        self.release.await.expect("provider gate abandoned");
+    }
+}
+
+struct HeldBatch(Option<Gate>);
+
+#[async_trait::async_trait]
+impl DirectoryStream for HeldBatch {
+    async fn next_batch(
+        &mut self,
+        _: usize,
+        _: &ProviderCx<'_>,
+    ) -> Result<ListingBatch, CoreError> {
+        if let Some(gate) = self.0.take() {
+            gate.wait().await;
+        }
+        Ok(ListingBatch::final_batch(Vec::new()))
+    }
+}
+
 impl GatedProvider {
     pub fn hold(&self, call: Call, path: &Path) -> (oneshot::Receiver<()>, oneshot::Sender<()>) {
         let (entered, wait) = oneshot::channel();
@@ -97,11 +123,13 @@ impl GatedProvider {
         (wait, resume)
     }
 
+    fn take_gate(&self, call: Call, path: &Path) -> Option<Gate> {
+        self.gates.lock().unwrap().remove(&(call, path.to_owned()))
+    }
+
     async fn wait(&self, call: Call, path: &Path) {
-        let gate = self.gates.lock().unwrap().remove(&(call, path.to_owned()));
-        if let Some(gate) = gate {
-            gate.entered.send(()).unwrap();
-            gate.release.await.unwrap();
+        if let Some(gate) = self.take_gate(call, path) {
+            gate.wait().await;
         }
     }
 }
@@ -114,6 +142,18 @@ impl FsProvider for GatedProvider {
 
     fn capabilities(&self) -> Capabilities {
         self.local.capabilities()
+    }
+
+    async fn open_listing(
+        &self,
+        path: &Path,
+        _: ListingOptions,
+        _: &ProviderCx<'_>,
+    ) -> Result<Option<Box<dyn DirectoryStream>>, CoreError> {
+        self.wait(Call::OpenListing, path).await;
+        Ok(self
+            .take_gate(Call::NextBatch, path)
+            .map(|gate| Box::new(HeldBatch(Some(gate))) as Box<dyn DirectoryStream>))
     }
 
     async fn list(&self, path: &Path, cx: &ProviderCx<'_>) -> Result<Vec<NodeEntry>, CoreError> {

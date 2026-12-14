@@ -63,3 +63,84 @@ async fn page(events: &flume::Receiver<Event>, id: RequestId, start: usize) -> D
     assert_eq!(page.page_count, 1);
     page
 }
+
+#[derive(Clone, Copy)]
+enum Stop {
+    Cancel,
+    Replace,
+    Close,
+}
+
+async fn interrupt_page(call: Call, stop: Stop) {
+    let root = tempfile::tempdir().unwrap();
+    let provider = Arc::new(GatedProvider::default());
+    let core = FilerCore::new();
+    core.load(ScanModule::new(provider.clone()));
+    let events = core.event_receiver();
+    let session = create_session(&core, &events).await;
+    let scan = || {
+        let request = core.next_request_id();
+        core.send(Command::Scan {
+            location: LocationRef::local(root.path()),
+            session,
+            pipeline: Default::default(),
+            load: DirectoryLoadOptions::page(1),
+            request,
+        })
+        .unwrap();
+        request
+    };
+    let (entered, mut release) = provider.hold(call, root.path());
+    let first = scan();
+    timeout(TIMEOUT, entered).await.unwrap().unwrap();
+    let mut replacement = None;
+    match stop {
+        Stop::Cancel => core.send(Command::CancelScan { session }).unwrap(),
+        Stop::Replace => replacement = Some(scan()),
+        Stop::Close => core.send(Command::DestroySession(session)).unwrap(),
+    }
+    timeout(TIMEOUT, release.closed())
+        .await
+        .expect("provider call survived cancellation");
+
+    let mut cancelled = false;
+    loop {
+        let event = next_event(&events, |event| {
+            read_terminal(event).is_some() || matches!(event, Event::SessionDestroyed(_))
+        })
+        .await;
+        if let Event::SessionDestroyed(owner) = event {
+            assert_eq!(owner, session);
+            assert!(cancelled && replacement.is_none());
+            break;
+        }
+        let (owner, request) = read_terminal(&event).unwrap();
+        assert_eq!(owner, session);
+        if request == first {
+            assert!(!cancelled, "duplicate terminal: {event:?}");
+            assert_cancelled(&event);
+            cancelled = true;
+        } else {
+            assert_eq!(replacement.take(), Some(request));
+            assert!(matches!(event, Event::DirectoryPageLoaded { .. }));
+        }
+        if cancelled && replacement.is_none() && !matches!(stop, Stop::Close) {
+            core.send(Command::DestroySession(session)).unwrap();
+        }
+    }
+    core.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn stalled_listing_open_releases_on_cancel_replacement_and_close() {
+    for stop in [Stop::Cancel, Stop::Replace, Stop::Close] {
+        interrupt_page(Call::OpenListing, stop).await;
+    }
+}
+
+#[tokio::test]
+async fn stalled_batch_releases_on_cancel_replacement_and_close() {
+    for stop in [Stop::Cancel, Stop::Replace, Stop::Close] {
+        interrupt_page(Call::NextBatch, stop).await;
+    }
+}

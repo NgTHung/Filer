@@ -65,3 +65,66 @@ async fn cancellation_cannot_replace_a_result_waiting_for_event_capacity() {
     );
     assert!(receiver.is_empty());
 }
+
+#[tokio::test]
+async fn a_panic_after_delivery_cannot_add_a_second_terminal() {
+    let work = crate::actors::WorkTracker::new();
+    let session = SessionId::new();
+    let request = RequestId::new();
+    let slot = ReadSlots::default().arm(
+        session,
+        ViewId(1),
+        ReadKind::Primary,
+        request,
+        Default::default(),
+    );
+    let (sender, receiver) = flume::unbounded();
+    slot.spawn(&work, &sender.into(), |slot, events| async move {
+        let result =
+            Event::from_request_error(CoreError::timed_out("provider timed out"), session, request);
+        slot.finish(&events, result, "test read result").await;
+        panic!("after delivery");
+    })
+    .await;
+    let event = tokio::time::timeout(Duration::from_secs(3), receiver.recv_async())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(matches!(
+        event,
+        Event::Error {
+            code: ErrorCode::TimedOut,
+            ..
+        }
+    ));
+    assert_eq!(
+        work.shutdown().await.unwrap_err().code(),
+        ErrorCode::ActorFailed
+    );
+    assert!(receiver.is_empty());
+}
+
+#[tokio::test]
+async fn a_read_refused_by_the_tracker_is_cancelled_once() {
+    let work = crate::actors::WorkTracker::new();
+    work.shutdown().await.unwrap();
+    let session = SessionId::new();
+    let request = RequestId::new();
+    let slot = ReadSlots::default().arm(
+        session,
+        ViewId(1),
+        ReadKind::Primary,
+        request,
+        Default::default(),
+    );
+    let (sender, receiver) = flume::unbounded();
+    slot.spawn(&work, &sender.into(), |_, _| async {
+        panic!("refused read ran")
+    })
+    .await;
+    let event = receiver.try_recv().unwrap();
+    assert!(
+        matches!(event, Event::Error { code: ErrorCode::Cancelled, session: owner, request: Some(actual), .. } if owner == session && actual == request)
+    );
+    assert!(receiver.is_empty());
+}
