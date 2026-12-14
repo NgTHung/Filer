@@ -1,7 +1,7 @@
 ---
 id: "NAV-003"
 title: "Commit navigation state only after the target listing succeeds"
-status: "To Do"
+status: In Progress
 priority: "High"
 type: "Bug"
 parent: "core:CORE-027"
@@ -9,7 +9,7 @@ milestone: "0.3.1"
 rules: ["CORE-LIBRARY", "SESSION-BOUNDARY"]
 risk: "Medium"
 tags: ["navigation", "state", "bug", "ready-for-agent"]
-last_updated: "2026-12-05"
+last_updated: 2026-12-14
 ---
 
 ## Summary
