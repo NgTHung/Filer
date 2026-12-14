@@ -14,6 +14,7 @@
 //! ```
 
 use std::collections::VecDeque;
+use std::path::PathBuf;
 
 use rapidhash::RapidHashMap;
 use serde::{Deserialize, Serialize};
@@ -73,6 +74,7 @@ impl NavigationEntry {
 #[derive(Debug)]
 pub struct NavigatorState {
     pub(crate) listing_request: Option<RequestId>,
+    pub(super) pending: Option<PendingNavigation>,
     /// Current provider-aware location.
     pub current: Option<LocationRef>,
     /// Navigation history stores complete provider-aware locations.
@@ -87,6 +89,14 @@ pub struct NavigatorState {
     pub selected: RapidHashMap<LocationId, LocationRef>,
 }
 
+#[derive(Debug)]
+pub(super) struct PendingNavigation {
+    pub generation: RequestId,
+    pub location: LocationRef,
+    pub history_index: Option<usize>,
+    pub invalidated: bool,
+}
+
 impl NavigatorState {
     /// Create a state with the default history limit.
     pub fn new() -> Self {
@@ -99,6 +109,7 @@ impl NavigatorState {
         history.reserve_exact(limit);
         Self {
             listing_request: None,
+            pending: None,
             current: None,
             history,
             history_index: 0,
@@ -176,19 +187,34 @@ impl NavigatorState {
             current: self.current.clone(),
             can_back: self.can_back(),
             can_forward: self.can_forward(),
-            can_up: self.current.as_ref().is_some_and(has_parent),
+            can_up: self.current.as_ref().and_then(local_parent).is_some(),
             pipeline: self.pipeline_config.clone(),
             selected,
         }
     }
 
     fn restore_history_entry(&mut self) -> Option<LocationRef> {
-        let location = self
-            .history
-            .get(self.history.len() - self.history_index - 1)
-            .map(|entry| entry.location.clone())?;
+        let location = self.history_location(self.history_index)?.clone();
         self.current = Some(location.clone());
         Some(location)
+    }
+
+    pub(super) fn history_location(&self, index: usize) -> Option<&LocationRef> {
+        self.history
+            .iter()
+            .rev()
+            .nth(index)
+            .map(|entry| &entry.location)
+    }
+
+    pub(super) fn commit(&mut self, pending: PendingNavigation, request: RequestId) {
+        if let Some(index) = pending.history_index {
+            self.history_index = index;
+            self.current = Some(pending.location);
+        } else {
+            self.navigate_location(pending.location);
+        }
+        self.listing_request = Some(request);
     }
 }
 
@@ -198,12 +224,9 @@ impl Default for NavigatorState {
     }
 }
 
-fn has_parent(location: &LocationRef) -> bool {
-    let Some(descriptor) = location.descriptor() else {
-        return false;
+pub(super) fn local_parent(location: &LocationRef) -> Option<PathBuf> {
+    let LocationRoute::DirectPath { mut path } = location.descriptor()?.route() else {
+        return None;
     };
-    match descriptor.route() {
-        LocationRoute::DirectPath { path } => path.parent().is_some(),
-        LocationRoute::Segmented { .. } | LocationRoute::UnsupportedProvider { .. } => false,
-    }
+    (path.pop() && !path.as_os_str().is_empty()).then_some(path)
 }

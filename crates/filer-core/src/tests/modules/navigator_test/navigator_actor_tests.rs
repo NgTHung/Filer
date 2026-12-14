@@ -1,6 +1,7 @@
     use super::*;
     use crate::{
-        Event, LocationId,
+        DirectoryLoadState, Event, LocationId,
+        pipeline::GroupedEntries,
         model::registry::NodeRegistry,
         modules::scan::scanner::ScanCommand,
     };
@@ -8,6 +9,26 @@
     /// Helper to create test session ID
     fn session(id: u64) -> SessionId {
         SessionId(id)
+    }
+
+    async fn complete_listing(command: ScanCommand) -> LocationRef {
+        let ScanCommand::NavigateLocation {
+            location,
+            session,
+            request,
+            completion,
+            ..
+        } = command else {
+            panic!("Expected NavigateLocation, got {command:?}");
+        };
+        completion.complete(request, Event::DirectoryLoaded {
+            parent: location.clone(),
+            session,
+            request,
+            groups: GroupedEntries { groups: Vec::new(), total_count: 0 },
+            load: DirectoryLoadState::complete(0),
+        }, None).await;
+        location
     }
 
     #[tokio::test]
@@ -64,7 +85,7 @@
             .expect("Channel should not be closed");
 
         match scan_cmd {
-            ScanCommand::ScanLocation {
+            ScanCommand::NavigateLocation {
                 session: s,
                 location,
                 ..
@@ -72,7 +93,7 @@
                 assert_eq!(s, session);
                 assert_eq!(location.descriptor(), Some(target.descriptor()));
             }
-            _ => panic!("Expected ScanLocation command"),
+            _ => panic!("Expected NavigateLocation command"),
         }
 
         // Should emit NavigationChanged event or similar
@@ -161,10 +182,8 @@
             .expect("Should receive scan command")
             .expect("Channel should not be closed");
 
-        assert!(
-            matches!(scan_cmd, ScanCommand::ScanLocation { session: s, .. } if s == session),
-            "location navigation should trigger ScanLocation"
-        );
+        assert_eq!(complete_listing(scan_cmd).await.descriptor(), Some(location.descriptor()));
+        assert!(matches!(event_rx.try_recv().unwrap(), Event::DirectoryLoaded { .. }));
 
         let snapshot = timeout(Duration::from_millis(100), event_rx.recv_async())
             .await
@@ -212,12 +231,8 @@
             .expect("segmented navigation should trigger scan")
             .expect("scanner channel should not be closed");
 
-        match scan_cmd {
-            ScanCommand::ScanLocation { location, .. } => {
-                assert_eq!(location.descriptor(), Some(&descriptor));
-            }
-            other => panic!("Expected ScanLocation, got {other:?}"),
-        }
+        assert_eq!(complete_listing(scan_cmd).await.descriptor(), Some(&descriptor));
+        assert!(matches!(event_rx.try_recv().unwrap(), Event::DirectoryLoaded { .. }));
 
         let snapshot = timeout(Duration::from_millis(100), event_rx.recv_async())
             .await
@@ -259,10 +274,11 @@
             })
             .unwrap();
 
-        let _ = timeout(Duration::from_millis(100), scanner_rx.recv_async())
+        let scan = timeout(Duration::from_millis(100), scanner_rx.recv_async())
             .await
             .expect("Navigate should trigger scan")
             .expect("scanner channel should remain open");
+        complete_listing(scan).await;
 
         cmd_tx
             .send(NavCommand::Refresh(
@@ -304,6 +320,12 @@
                 request: crate::model::request::RequestId::new(),
             })
             .unwrap();
+        let scan = timeout(Duration::from_millis(100), scanner_rx.recv_async())
+            .await
+            .expect("first navigation should scan")
+            .expect("scanner channel should remain open");
+        complete_listing(scan).await;
+
         cmd_tx
             .send(NavCommand::NavigateToLocation {
                 view: Default::default(),
@@ -313,14 +335,11 @@
             })
             .unwrap();
 
-        let _ = timeout(Duration::from_millis(100), scanner_rx.recv_async())
-            .await
-            .expect("first navigation should scan")
-            .expect("scanner channel should remain open");
-        let _ = timeout(Duration::from_millis(100), scanner_rx.recv_async())
+        let scan = timeout(Duration::from_millis(100), scanner_rx.recv_async())
             .await
             .expect("second navigation should scan")
             .expect("scanner channel should remain open");
+        complete_listing(scan).await;
 
         cmd_tx
             .send(NavCommand::Back(
@@ -334,10 +353,10 @@
             .expect("scanner channel should remain open");
 
         match scan {
-            ScanCommand::ScanLocation { location, .. } => {
+            ScanCommand::NavigateLocation { location, .. } => {
                 assert_eq!(location.descriptor(), Some(first.descriptor()));
             }
-            other => panic!("Expected ScanLocation, got {other:?}"),
+            other => panic!("Expected NavigateLocation, got {other:?}"),
         }
     }
 
@@ -519,10 +538,11 @@
                 request: crate::model::request::RequestId::new(),
             })
             .unwrap();
-        tokio::time::sleep(Duration::from_millis(10)).await;
-
-        // Clear scan queue
-        while scanner_rx.try_recv().is_ok() {}
+        let scan = timeout(Duration::from_millis(100), scanner_rx.recv_async())
+            .await
+            .unwrap()
+            .unwrap();
+        complete_listing(scan).await;
 
         // Refresh current directory
         cmd_tx
@@ -559,10 +579,11 @@
             })
             .unwrap();
 
-        let _ = timeout(Duration::from_millis(100), scanner_rx.recv_async())
+        let scan = timeout(Duration::from_millis(100), scanner_rx.recv_async())
             .await
             .expect("Navigate should trigger initial scan")
             .expect("scanner channel should remain open");
+        complete_listing(scan).await;
 
         cmd_tx
             .send(NavCommand::Invalidate(current_ref.clone()))
@@ -628,14 +649,16 @@
             })
             .unwrap();
 
-        let _ = timeout(Duration::from_millis(100), scanner_rx.recv_async())
+        let scan = timeout(Duration::from_millis(100), scanner_rx.recv_async())
             .await
             .expect("current session navigation should scan")
             .expect("scanner channel should remain open");
-        let _ = timeout(Duration::from_millis(100), scanner_rx.recv_async())
+        complete_listing(scan).await;
+        let scan = timeout(Duration::from_millis(100), scanner_rx.recv_async())
             .await
             .expect("other session navigation should scan")
             .expect("scanner channel should remain open");
+        complete_listing(scan).await;
         while scanner_rx.try_recv().is_ok() {}
 
         cmd_tx
