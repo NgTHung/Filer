@@ -17,7 +17,7 @@ use crate::model::directory::DirectoryLoadOptions;
 use crate::model::location::{Location, LocationId, LocationRef};
 use crate::model::node::NodeEntry;
 use crate::model::progress::{ProgressPhase, ProgressSnapshot, ProgressStatus, ProgressUnit};
-use crate::pipeline::{Pipeline, PipelineConfig, effective_listing};
+use crate::pipeline::{Pipeline, PipelineConfig};
 use crate::services::dir_cache::SharedDirCache;
 use crate::vfs::context::ProviderCx;
 use crate::vfs::provider::ListingOptions;
@@ -56,15 +56,10 @@ pub(in crate::modules::scan) async fn scan_cached(scan: &CacheScan<'_>) -> bool 
     let ScanEvents {
         session, request, ..
     } = scan.events;
-    let cache_listing = if scan.load_options.is_paged() {
-        effective_listing(scan.pipeline_config, scan.load_options.listing)
-    } else {
-        scan.load_options.listing
-    };
     let cached = scan.cache.and_then(|cache| {
         let mut cache = cache.lock().ok()?;
         let location_id = scan.parent_location_id?;
-        cache.get(location_id, cache_listing)
+        cache.get(location_id, scan.load_options.listing)
     });
     let Some(cached) = cached else {
         return false;

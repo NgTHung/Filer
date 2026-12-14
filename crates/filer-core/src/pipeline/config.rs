@@ -116,11 +116,7 @@ impl PipelineConfig {
 
         match &self.filter {
             None => PipelinePagingMode::ProviderPage,
-            Some(filter)
-                if filter.min_size.is_none()
-                    && filter.max_size.is_none()
-                    && filter.name_pattern.is_none() =>
-            {
+            Some(filter) if !filter.has_size_bounds() && filter.name_pattern.is_none() => {
                 PipelinePagingMode::FilteredPage
             }
             Some(_) => PipelinePagingMode::SnapshotOnly,
@@ -178,6 +174,10 @@ pub struct FilterConfig {
 }
 
 impl FilterConfig {
+    pub(crate) fn has_size_bounds(&self) -> bool {
+        self.min_size.is_some() || self.max_size.is_some()
+    }
+
     /// Create filter that shows only specified extensions
     pub fn only_extensions(extensions: Vec<String>) -> Self {
         Self {
