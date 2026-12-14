@@ -22,7 +22,7 @@ use crate::modules::git_decorations::{
 };
 use crate::vfs::watch::{FsChange, WatchHandle, WatchProvider};
 use crate::{
-    Command, DirectoryLoadOptions, Event, FilerCore, LocalFs, Location, LocationRef,
+    Command, DirectoryLoadOptions, ErrorCode, Event, FilerCore, LocalFs, Location, LocationRef,
     PipelineConfig, RequestId,
 };
 
@@ -433,6 +433,7 @@ async fn a_new_request_cancels_the_previous_request() {
     let events = core.event_receiver();
     let session = create_session(&core, &events).await;
     let first_request = request(&parent, &[first]);
+    let first_id = first_request.request;
     let second_request = request(&parent, &[second]);
     let second_id = second_request.request;
     core.send(Command::Extension {
@@ -477,8 +478,25 @@ async fn a_new_request_cancels_the_previous_request() {
     .await
     .unwrap();
     gate.notify_waiters();
-    let event = wait_for_event(&events).await;
-    assert!(matches!(event, Event::FileDecorationsUpdated { request, .. } if request == second_id));
+    let mut cancelled = false;
+    let mut updated = false;
+    for _ in 0..2 {
+        match wait_for_event(&events).await {
+            Event::Error {
+                code: ErrorCode::Cancelled,
+                session: owner,
+                request: Some(request),
+                ..
+            } if owner == session && request == first_id => cancelled = true,
+            Event::FileDecorationsUpdated {
+                session: owner,
+                request,
+                ..
+            } if owner == session && request == second_id => updated = true,
+            event => panic!("unexpected Git status result: {event:?}"),
+        }
+    }
+    assert!(cancelled && updated);
     assert!(
         tokio::time::timeout(Duration::from_millis(50), events.recv_async())
             .await
@@ -705,9 +723,11 @@ while :; do :; done
     let session = create_session(&core, &events).await;
     let parent = Location::local(temp.path());
     let visible = LocationRef::local(temp.path().join("visible"));
+    let status = request(&parent, &[visible]);
+    let status_id = status.request;
     core.send(Command::Extension {
         key: "git.status".into(),
-        payload: Arc::new(request(&parent, &[visible])),
+        payload: Arc::new(status),
         session,
     })
     .unwrap();
@@ -726,6 +746,9 @@ while :; do :; done
     .unwrap();
 
     core.send(Command::DestroySession(session)).unwrap();
+    assert!(matches!(wait_for_event(&events).await,
+        Event::Error { code: ErrorCode::Cancelled, session: owner, request: Some(request), .. }
+        if owner == session && request == status_id));
     assert!(
         matches!(wait_for_event(&events).await, Event::SessionDestroyed(actual) if actual == session)
     );

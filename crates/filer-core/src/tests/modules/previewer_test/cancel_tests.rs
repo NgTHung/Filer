@@ -294,6 +294,13 @@ mod cancel_tests {
         );
     }
 
+    async fn assert_cancelled_read(events: &Receiver<Event>, session: SessionId, request: RequestId) {
+        let event = timeout(TIMEOUT, events.recv_async()).await.unwrap().unwrap();
+        assert!(matches!(event, Event::Error { code: crate::ErrorCode::Cancelled, session: owner, request: Some(actual), .. }
+            if owner == session && actual == request), "{event:?}");
+        assert!(timeout(Duration::from_millis(50), events.recv_async()).await.is_err());
+    }
+
     #[tokio::test]
     async fn test_cancel_extended_metadata_interrupts_blocked_provider_read() {
         let registry = NodeRegistry::new();
@@ -313,30 +320,20 @@ mod cancel_tests {
             registry,
         );
 
+        let request = RequestId::new();
         cmd_tx
             .send(PreviewCommand::LoadExtendedMetadata {
                 view: None,
                 location: LocationRef::local(path),
                 event_mode: PreviewEventMode::Location,
                 session,
-                request: RequestId::new(),
+                request,
             })
             .unwrap();
         tokio::task::yield_now().await;
         cmd_tx.send(PreviewCommand::Cancel(session, None)).unwrap();
 
-        let deadline = tokio::time::Instant::now() + Duration::from_millis(300);
-        while let Ok(Ok(event)) = tokio::time::timeout_at(deadline, evt_rx.recv_async()).await {
-            match event {
-                Event::ExtendedMetadataLoaded { session: s, .. }
-                | Event::Error { session: s, .. }
-                    if s == session =>
-                {
-                    panic!("cancelled extended metadata emitted event: {event:?}");
-                }
-                _ => {}
-            }
-        }
+        assert_cancelled_read(&evt_rx, session, request).await;
     }
 
     #[tokio::test]
@@ -357,30 +354,20 @@ mod cancel_tests {
             registry,
         );
 
+        let request = RequestId::new();
         cmd_tx
             .send(PreviewCommand::LoadExtendedMetadata {
                 view: None,
                 location: LocationRef::local("/tmp/context-location-metadata.txt"),
                 event_mode: PreviewEventMode::Location,
                 session,
-                request: RequestId::new(),
+                request,
             })
             .unwrap();
         tokio::task::yield_now().await;
         cmd_tx.send(PreviewCommand::Cancel(session, None)).unwrap();
 
-        let deadline = tokio::time::Instant::now() + Duration::from_millis(300);
-        while let Ok(Ok(event)) = tokio::time::timeout_at(deadline, evt_rx.recv_async()).await {
-            match event {
-                Event::ExtendedMetadataLoaded { session: s, .. }
-                | Event::Error { session: s, .. }
-                    if s == session =>
-                {
-                    panic!("cancelled location extended metadata emitted event: {event:?}");
-                }
-                _ => {}
-            }
-        }
+        assert_cancelled_read(&evt_rx, session, request).await;
     }
 
     #[tokio::test]
@@ -403,29 +390,20 @@ mod cancel_tests {
             registry,
         );
 
+        let request = RequestId::new();
         cmd_tx
             .send(PreviewCommand::LoadMetadata {
                 view: None,
                 location: LocationRef::local(path),
                 event_mode: PreviewEventMode::Location,
                 session,
-                request: RequestId::new(),
+                request,
             })
             .unwrap();
         tokio::task::yield_now().await;
         cmd_tx.send(PreviewCommand::Cancel(session, None)).unwrap();
 
-        let deadline = tokio::time::Instant::now() + Duration::from_millis(300);
-        while let Ok(Ok(event)) = tokio::time::timeout_at(deadline, evt_rx.recv_async()).await {
-            match event {
-                Event::MetadataLoaded { session: s, .. } | Event::Error { session: s, .. }
-                    if s == session =>
-                {
-                    panic!("cancelled metadata emitted event: {event:?}");
-                }
-                _ => {}
-            }
-        }
+        assert_cancelled_read(&evt_rx, session, request).await;
 
         assert!(
             *metadata_saw_cancel.lock().unwrap(),
@@ -452,29 +430,20 @@ mod cancel_tests {
             registry,
         );
 
+        let request = RequestId::new();
         cmd_tx
             .send(PreviewCommand::LoadMetadata {
                 view: None,
                 location: LocationRef::local("/tmp/basic-location-metadata.txt"),
                 event_mode: PreviewEventMode::Location,
                 session,
-                request: RequestId::new(),
+                request,
             })
             .unwrap();
         tokio::task::yield_now().await;
         cmd_tx.send(PreviewCommand::Cancel(session, None)).unwrap();
 
-        let deadline = tokio::time::Instant::now() + Duration::from_millis(300);
-        while let Ok(Ok(event)) = tokio::time::timeout_at(deadline, evt_rx.recv_async()).await {
-            match event {
-                Event::MetadataLoaded { session: s, .. } | Event::Error { session: s, .. }
-                    if s == session =>
-                {
-                    panic!("cancelled metadata location emitted event: {event:?}");
-                }
-                _ => {}
-            }
-        }
+        assert_cancelled_read(&evt_rx, session, request).await;
 
         assert!(
             *metadata_saw_cancel.lock().unwrap(),
