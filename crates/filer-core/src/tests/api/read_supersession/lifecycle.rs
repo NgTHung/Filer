@@ -1,6 +1,7 @@
 use super::*;
 use crate::ViewId;
 use crate::modules::operations::OperationsModule;
+use crate::modules::search::SearchModule;
 
 #[tokio::test]
 async fn view_and_session_cleanup_leave_an_accepted_copy_running() {
@@ -78,18 +79,120 @@ async fn view_and_session_cleanup_leave_an_accepted_copy_running() {
     core.send(Command::DestroySession(session)).unwrap();
     timeout(TIMEOUT, second_release.closed()).await.unwrap();
     assert!(copy_release.send(()).is_ok());
-    next_event(&events, |event| {
-        assert!(!matches!(event, Event::SessionDestroyed(actual) if *actual == session));
-        assert!(!matches!(event, Event::DirectoryPageLoaded { request, .. } if *request == first_id || *request == second_id));
-        matches!(event, Event::OperationComplete { operation_id, success: true, .. } if *operation_id == operation)
-    }).await;
-    next_event(
-        &events,
-        |event| matches!(event, Event::SessionDestroyed(actual) if *actual == session),
-    )
-    .await;
+    let mut pending = std::collections::HashSet::from([first_id, second_id]);
+    let mut copied = false;
+    loop {
+        match next_event(&events, |_| true).await {
+            Event::SessionDestroyed(actual) if actual == session => break,
+            Event::OperationComplete {
+                operation_id,
+                success: true,
+                ..
+            } if operation_id == operation => copied = true,
+            event => {
+                if let Some((owner, request)) = read_terminal(&event) {
+                    assert_eq!(owner, session);
+                    assert!(
+                        pending.remove(&request),
+                        "duplicate or unexpected result: {event:?}"
+                    );
+                    assert_cancelled(&event);
+                }
+            }
+        }
+    }
+    assert!(copied);
+    assert!(
+        pending.is_empty(),
+        "missing cancellation events: {pending:?}"
+    );
     assert_eq!(
         std::fs::read_to_string(destination.join("source.txt")).unwrap(),
         "accepted contents"
     );
+}
+
+#[tokio::test]
+async fn session_close_settles_metadata_and_search_but_preserves_a_completed_read() {
+    let root = tempfile::tempdir().unwrap();
+    let file = root.path().join("entry.txt");
+    let unknown = root.path().join("entry.unknown-extension");
+    std::fs::write(&file, "contents").unwrap();
+    std::fs::write(&unknown, "contents").unwrap();
+    let provider = Arc::new(GatedProvider::default());
+    let core = FilerCore::new();
+    core.load(PreviewModule::new(provider.clone()));
+    core.load(SearchModule::new(provider.clone()));
+    let events = core.event_receiver();
+    let session = create_session(&core, &events).await;
+
+    let finished = core.next_request_id();
+    let metadata = |request| Command::LoadMetadata {
+        location: LocationRef::local(&file),
+        session,
+        request,
+    };
+    core.send(metadata(finished)).unwrap();
+    let result = next_event(&events, |event| {
+        read_terminal(event) == Some((session, finished))
+    })
+    .await;
+    assert!(matches!(result, Event::MetadataLoaded { .. }));
+
+    let requests = [
+        core.next_request_id(),
+        core.next_request_id(),
+        core.next_request_id(),
+    ];
+    let reads = [
+        (Call::Metadata, file.as_path(), metadata(requests[0])),
+        (
+            Call::Preview,
+            unknown.as_path(),
+            Command::LoadExtendedMetadata {
+                location: LocationRef::local(&unknown),
+                session,
+                request: requests[1],
+            },
+        ),
+        (
+            Call::List,
+            root.path(),
+            Command::Search {
+                query: "entry".into(),
+                root: LocationRef::local(root.path()),
+                session,
+                request: requests[2],
+            },
+        ),
+    ];
+    let mut releases = Vec::new();
+    for (call, path, command) in reads {
+        let (entered, release) = provider.hold(call, path);
+        core.send(command).unwrap();
+        timeout(TIMEOUT, entered).await.unwrap().unwrap();
+        releases.push(release);
+    }
+    core.send(Command::DestroySession(session)).unwrap();
+
+    let mut pending = std::collections::HashSet::from(requests);
+    loop {
+        let event = next_event(&events, |_| true).await;
+        if matches!(event, Event::SessionDestroyed(owner) if owner == session) {
+            break;
+        }
+        if let Some((owner, request)) = read_terminal(&event) {
+            assert_eq!(owner, session);
+            assert!(
+                pending.remove(&request),
+                "duplicate or unexpected result: {event:?}"
+            );
+            assert_cancelled(&event);
+        }
+    }
+    assert!(
+        pending.is_empty(),
+        "missing cancellation events: {pending:?}"
+    );
+    assert!(releases.iter().all(|release| release.is_closed()));
 }

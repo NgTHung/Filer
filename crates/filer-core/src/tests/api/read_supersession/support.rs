@@ -3,8 +3,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
+use crate::model::session::SessionId;
 use crate::vfs::watch::{FsChange, WatchHandle, WatchProvider};
-use crate::{Capabilities, CoreError, Event, FsProvider, LocalFs, NodeEntry, ProviderCx};
+use crate::{
+    Capabilities, CoreError, Event, FsProvider, LocalFs, NodeEntry, ProviderCx, RequestId,
+};
 use tokio::sync::oneshot;
 use tokio::time::timeout;
 
@@ -16,6 +19,58 @@ pub enum Call {
     List,
     Metadata,
     Preview,
+}
+
+pub fn read_terminal(event: &Event) -> Option<(SessionId, RequestId)> {
+    match event {
+        Event::DirectoryLoaded {
+            session, request, ..
+        }
+        | Event::DirectoryPageLoaded {
+            session, request, ..
+        }
+        | Event::PreviewReady {
+            session, request, ..
+        }
+        | Event::PreviewFailed {
+            session, request, ..
+        }
+        | Event::MetadataLoaded {
+            session, request, ..
+        }
+        | Event::ExtendedMetadataLoaded {
+            session, request, ..
+        }
+        | Event::SearchResults {
+            session,
+            request,
+            complete: true,
+            ..
+        }
+        | Event::FileDecorationsUpdated {
+            session, request, ..
+        }
+        | Event::Error {
+            session,
+            request: Some(request),
+            operation: None,
+            ..
+        } => Some((*session, *request)),
+        _ => None,
+    }
+}
+
+pub fn assert_cancelled(event: &Event) {
+    assert!(
+        matches!(
+            event,
+            Event::Error {
+                code: crate::ErrorCode::Cancelled,
+                ..
+            }
+        ),
+        "{event:?}"
+    );
 }
 
 #[derive(Default)]

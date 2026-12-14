@@ -41,5 +41,6 @@ mod searcher_timeout_tests {
 
         assert_eq!(error.0, ErrorCode::TimedOut);
         assert_eq!(error.1, Some(ErrorTarget::Provider("mock".to_string())));
+        assert!(tokio::time::timeout(Duration::from_millis(50), evt_rx.recv_async()).await.is_err(), "search emitted another event after its terminal error");
     }
 }

@@ -22,7 +22,9 @@ mod paging;
 mod search;
 mod support;
 
-use support::{Call, GatedProvider, InjectedWatch, TIMEOUT, next_event};
+use support::{
+    Call, GatedProvider, InjectedWatch, TIMEOUT, assert_cancelled, next_event, read_terminal,
+};
 
 #[tokio::test]
 async fn preview_and_metadata_can_complete_in_either_order() {
@@ -342,11 +344,23 @@ async fn a_new_preview_replaces_only_the_preview_in_its_view() {
 
     let replacement = preview(&c, 1);
     timeout(TIMEOUT, release.closed()).await.unwrap();
-    next_event(&events, |event| {
-        assert!(!is_preview(event, stale));
-        is_preview(event, replacement)
-    })
-    .await;
+    let mut pending = [stale, replacement]
+        .into_iter()
+        .collect::<std::collections::HashSet<_>>();
+    while !pending.is_empty() {
+        let event = next_event(&events, |event| read_terminal(event).is_some()).await;
+        let (owner, request) = read_terminal(&event).unwrap();
+        assert_eq!(owner, session);
+        assert!(
+            pending.remove(&request),
+            "duplicate or unexpected result: {event:?}"
+        );
+        if request == stale {
+            assert_cancelled(&event);
+        } else {
+            assert!(is_preview(&event, replacement), "{event:?}");
+        }
+    }
 }
 
 #[tokio::test]
