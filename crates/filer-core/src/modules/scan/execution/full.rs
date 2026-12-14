@@ -72,6 +72,7 @@ pub(in crate::modules::scan) async fn scan_full(scan: FullScan<'_>) {
                     scan_target(path, Some(parent_location)),
                 ))
                 .await;
+            scan_events.cancelled().await;
             return;
         }
         Err(e) => {

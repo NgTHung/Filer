@@ -137,10 +137,15 @@ impl WorkTracker {
         self.spawn_inner(
             token.clone(),
             permit.run(async move {
+                tokio::pin!(future);
                 tokio::select! {
                     biased;
-                    _ = closing.cancelled() => token.cancel(),
-                    _ = future => {}
+                    _ = closing.cancelled() => {
+                        token.cancel();
+                        // Keep the Session permit until the read's terminal event is queued.
+                        future.await;
+                    }
+                    _ = &mut future => {}
                 }
             }),
         )

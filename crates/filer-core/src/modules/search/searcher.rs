@@ -91,7 +91,7 @@ impl Searcher {
     pub fn set_search_timeout(&mut self, timeout: Option<Duration>) {
         self.search_timeout = timeout;
     }
-    fn dispatch_search(
+    async fn dispatch_search(
         &self,
         query: SearchQuery,
         path: PathBuf,
@@ -100,22 +100,27 @@ impl Searcher {
         request: RequestId,
     ) {
         let provider = self.provider.clone();
-        let events = self.events.clone();
-        let slot = self.reads.arm(session, view, ReadKind::Primary);
+        let slot = self.reads.arm(
+            session,
+            view,
+            ReadKind::Primary,
+            request,
+            Default::default(),
+        );
         let deadline = self.search_timeout.map(|timeout| Instant::now() + timeout);
-        self.work
-            .spawn_read(session, slot.cancel.clone(), async move {
-                Self::search(
-                    query,
-                    path,
-                    (session, request),
-                    provider.as_ref(),
-                    &slot,
-                    deadline,
-                    &events,
-                )
-                .await;
-            });
+        slot.spawn(&self.work, &self.events, |slot, events| async move {
+            Self::search(
+                query,
+                path,
+                (session, request),
+                provider.as_ref(),
+                &slot,
+                deadline,
+                &events,
+            )
+            .await;
+        })
+        .await;
     }
 
     async fn search(
@@ -127,7 +132,7 @@ impl Searcher {
         deadline: Option<Instant>,
         events: &EventSink,
     ) {
-        let mut cx = ProviderCx::with_cancel(&slot.cancel);
+        let mut cx = ProviderCx::with_cancel(slot.cancel());
         if let Some(deadline) = deadline {
             cx = cx.with_deadline(deadline);
         }
@@ -141,15 +146,14 @@ impl Searcher {
             }
             let entries = match cx.race(provider.scheme(), provider.list(&dir, &cx)).await {
                 Ok(entries) => entries,
-                Err(e) if e.code() == ErrorCode::Cancelled => return,
-                Err(e) if e.code() == ErrorCode::TimedOut => {
-                    slot.send(
+                Err(e) if matches!(e.code(), ErrorCode::Cancelled | ErrorCode::TimedOut) => {
+                    slot.finish(
                         events,
                         Event::from_request_error(e, session, request),
-                        "search timed out",
+                        "search interrupted",
                     )
                     .await;
-                    break;
+                    return;
                 }
                 Err(_) => continue,
             };
@@ -172,7 +176,7 @@ impl Searcher {
                         if !slot.is_current() {
                             return;
                         }
-                        slot.send(
+                        slot.send_partial(
                             events,
                             Event::SearchResults {
                                 matches: std::mem::take(&mut batch),
@@ -194,7 +198,7 @@ impl Searcher {
                 }
             }
         }
-        slot.send(
+        slot.finish(
             events,
             Event::SearchResults {
                 matches: batch,
@@ -245,6 +249,7 @@ impl Actor for Searcher {
                     match route {
                         LocationRoute::DirectPath { path } => {
                             self.dispatch_search(query, path, session, view, request)
+                                .await;
                         }
                         route => {
                             if let Err(error) = route.require_direct_path() {

@@ -383,24 +383,23 @@ async fn superseded_navigation_cannot_commit_a_later_success() {
     let request = core.next_request_id();
     core.send(Command::NavigateBack { session, request })
         .unwrap();
-    assert_eq!(
-        directory_result(&events, session, request).await,
-        Err(ErrorCode::NavigationUnavailable)
-    );
-
-    provider.release.notify_one();
-    event_matching(&events, |event| match event {
-        Event::ProgressUpdated { scope, snapshot }
-            if scope.request == Some(slow) && snapshot.status == ProgressStatus::Completed =>
-        {
-            Some(())
+    let mut cancelled = false;
+    let result = event_matching(&events, |event| {
+        if let Some(result) = listing(&event, session, slow) {
+            assert_eq!(result, Err(ErrorCode::Cancelled));
+            assert!(!cancelled, "duplicate navigation terminal result");
+            cancelled = true;
         }
-        other => {
-            assert!(listing(&other, session, slow).is_none());
-            None
-        }
+        listing(&event, session, request)
     })
     .await;
+    assert_eq!(result, Err(ErrorCode::NavigationUnavailable));
+    if !cancelled {
+        assert_eq!(
+            directory_result(&events, session, slow).await,
+            Err(ErrorCode::Cancelled)
+        );
+    }
 
     let request = navigate(&core, session, "/next");
     assert_eq!(
@@ -418,11 +417,13 @@ async fn superseded_navigation_cannot_commit_a_later_success() {
 
 #[tokio::test]
 async fn a_newer_initial_scan_supersedes_navigation_in_the_same_view() {
-    let (core, _) = build_core(Arc::new(NavigationProvider::default()));
+    let provider = Arc::new(NavigationProvider::default());
+    let (core, _) = build_core(provider.clone());
     let events = core.event_receiver();
     let session = support::create_session(&core, &events, TIMEOUT).await;
 
-    let stale = navigate(&core, session, "/first");
+    let stale = navigate(&core, session, "/slow");
+    timeout(TIMEOUT, provider.entered.notified()).await.unwrap();
     let scan = core.next_request_id();
     core.send(Command::Scan {
         location: LocationRef::local("/second"),
@@ -433,14 +434,23 @@ async fn a_newer_initial_scan_supersedes_navigation_in_the_same_view() {
     })
     .unwrap();
 
+    let mut cancelled = false;
     let result = event_matching(&events, |event| {
         if let Some(result) = listing(&event, session, stale) {
-            panic!("superseded navigation produced a directory result: {result:?}");
+            assert_eq!(result, Err(ErrorCode::Cancelled));
+            assert!(!cancelled, "duplicate navigation terminal result");
+            cancelled = true;
         }
         listing(&event, session, scan)
     })
     .await;
     assert_eq!(result, Ok(LocationRef::local("/second")));
+    if !cancelled {
+        assert_eq!(
+            directory_result(&events, session, stale).await,
+            Err(ErrorCode::Cancelled)
+        );
+    }
 
     core.send(Command::SetPipeline {
         session,

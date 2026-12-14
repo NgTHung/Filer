@@ -90,6 +90,7 @@ pub(crate) type CloseAck = flume::Sender<Result<(), CoreError>>;
 pub struct HandlerRegistry {
     handlers: scc::HashMap<String, Arc<Handler>, RandomState>,
     destroy_hooks: std::sync::Mutex<Vec<DestroyHookFn>>,
+    navigation_cleanup_hooks: CloseHooks<SessionId>,
     cleanup_hooks: CloseHooks<SessionId>,
     drain_hooks: CloseHooks<SessionId>,
     view_navigation_hooks: CloseHooks<ViewKey>,
@@ -107,6 +108,7 @@ impl HandlerRegistry {
         Self {
             handlers: scc::HashMap::with_hasher(RandomState::new()),
             destroy_hooks: std::sync::Mutex::new(Vec::new()),
+            navigation_cleanup_hooks: CloseHooks::default(),
             cleanup_hooks: CloseHooks::default(),
             drain_hooks: CloseHooks::default(),
             view_navigation_hooks: CloseHooks::default(),
@@ -197,6 +199,15 @@ impl HandlerRegistry {
         Self::register_close(&self.cleanup_hooks, actor, tx, close);
     }
 
+    pub(crate) fn on_navigation_cleanup<C: Send + 'static>(
+        &self,
+        actor: &'static str,
+        tx: flume::Sender<C>,
+        close: fn(SessionId, CloseAck) -> C,
+    ) {
+        Self::register_close(&self.navigation_cleanup_hooks, actor, tx, close);
+    }
+
     pub(crate) fn on_drain<C: Send + 'static>(
         &self,
         actor: &'static str,
@@ -254,7 +265,9 @@ impl HandlerRegistry {
     }
 
     pub(crate) async fn cleanup_session(&self, session: SessionId) -> Result<(), CoreError> {
-        Self::run_close_hooks(&self.cleanup_hooks, session).await
+        // Fence scans that the navigator forwards from its command queue before closing.
+        let navigation = Self::run_close_hooks(&self.navigation_cleanup_hooks, session).await;
+        navigation.and(Self::run_close_hooks(&self.cleanup_hooks, session).await)
     }
 
     pub(crate) async fn drain_session(&self, session: SessionId) -> Result<(), CoreError> {

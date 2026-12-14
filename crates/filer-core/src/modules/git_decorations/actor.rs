@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use flume::{Receiver, Sender};
 use rapidhash::fast::RandomState;
+use tokio::sync::oneshot;
 
 use crate::actors::read_slots::{ReadKind, ReadSlot, ReadSlots};
 use crate::actors::{Actor, WorkTracker};
@@ -45,6 +46,7 @@ struct WorkerResult {
     request: RequestId,
     targets: Vec<GitDecorationTarget>,
     result: Result<GitStatusResult, CoreError>,
+    _pending: oneshot::Receiver<()>,
 }
 
 struct Subscription {
@@ -169,28 +171,45 @@ impl GitDecorationsActor {
 
         let backend = self.backend.clone();
         let result_tx = self.result_tx.clone();
-        let slot = self.reads.arm(session, view, ReadKind::Primary);
-        let cancel = slot.cancel.clone();
-        let spawned = self.work.spawn_read(session, cancel.clone(), async move {
-            let result = backend.status(&parent_path, &targets, &cancel).await;
-            if matches!(&result, Err(error) if error.code() == crate::ErrorCode::Cancelled) {
+        let slot = self.reads.arm(
+            session,
+            view,
+            ReadKind::Primary,
+            request,
+            Default::default(),
+        );
+        slot.spawn(&self.work, &self.events, |slot, _| async move {
+            if !slot.is_current() {
                 return;
             }
-
+            let result = tokio::select! {
+                biased;
+                result = backend.status(&parent_path, &targets, slot.cancel()) => result,
+                _ = slot.cancel().cancelled() => return,
+            };
+            let (mut applying, pending) = oneshot::channel();
+            let publish = async {
+                let worker = WorkerResult {
+                    view,
+                    slot: slot.clone(),
+                    session,
+                    request,
+                    targets,
+                    result,
+                    _pending: pending,
+                };
+                if result_tx.send_async(worker).await.is_ok() {
+                    // The read owns terminal delivery through the actor handoff.
+                    applying.closed().await;
+                }
+            };
             tokio::select! {
                 biased;
-                _ = cancel.cancelled() => {}
-                sent = result_tx.send_async(WorkerResult { view, slot, session, request, targets, result }) => {
-                    if sent.is_err() {
-                        tracing::debug!("Git decoration result receiver closed");
-                    }
-                }
+                _ = slot.cancel().cancelled() => {}
+                _ = publish => {}
             }
-        });
-        if !spawned {
-            self.emit_error(CoreError::cancelled(), session, request)
-                .await;
-        }
+        })
+        .await;
     }
 
     async fn emit_error(&self, error: CoreError, session: SessionId, request: RequestId) {
@@ -203,25 +222,37 @@ impl GitDecorationsActor {
     }
 
     async fn apply_result(&mut self, worker: WorkerResult) {
-        if !self.work.accepts_new_work(worker.session) || !worker.slot.is_current() {
+        if !self.work.accepts_new_work(worker.session) {
+            worker.slot.finish_cancelled(&self.events).await;
+            return;
+        }
+        if !worker.slot.is_current() {
             return;
         }
         let result = match worker.result {
             Ok(result) => result,
-            Err(error) if error.code() == crate::ErrorCode::Cancelled => return,
             Err(error) => {
-                send_or_warn_async(
-                    &self.events,
-                    Event::from_request_error(error, worker.session, worker.request),
-                    "git decoration status error",
-                )
-                .await;
+                worker
+                    .slot
+                    .finish(
+                        &self.events,
+                        Event::from_request_error(error, worker.session, worker.request),
+                        "git decoration status error",
+                    )
+                    .await;
                 return;
             }
         };
 
         if let Err(error) = self.remove_subscription(worker.session).await {
-            self.emit_error(error, worker.session, worker.request).await;
+            worker
+                .slot
+                .finish(
+                    &self.events,
+                    Event::from_request_error(error, worker.session, worker.request),
+                    "git decoration watch cleanup error",
+                )
+                .await;
             return;
         }
         if !worker.targets.is_empty()
@@ -239,16 +270,18 @@ impl GitDecorationsActor {
                 },
             );
         }
-        send_or_warn_async(
-            &self.events,
-            Event::FileDecorationsUpdated {
-                decorations: result.decorations,
-                session: worker.session,
-                request: worker.request,
-            },
-            "emit git decorations",
-        )
-        .await;
+        worker
+            .slot
+            .finish(
+                &self.events,
+                Event::FileDecorationsUpdated {
+                    decorations: result.decorations,
+                    session: worker.session,
+                    request: worker.request,
+                },
+                "emit git decorations",
+            )
+            .await;
     }
 
     async fn register_watches(

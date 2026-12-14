@@ -10,6 +10,7 @@ use tokio::sync::oneshot;
 
 use crate::actors::Actor;
 use crate::actors::cancel::CancellationToken;
+use crate::actors::read_slots::ReadSlot;
 use crate::api::event_sink::EventSink;
 use crate::model::directory::DirectoryLoadOptions;
 use crate::model::location::{LocationRef, LocationRoute};
@@ -83,6 +84,7 @@ enum Destination {
 pub struct NavigationScan {
     key: NavigationView,
     generation: RequestId,
+    cancel: CancellationToken,
     results: Sender<NavigationResult>,
 }
 
@@ -91,17 +93,16 @@ struct NavigationResult {
     generation: RequestId,
     request: RequestId,
     event: Event,
-    cancel: Option<CancellationToken>,
+    slot: Option<ReadSlot>,
     delivered: oneshot::Sender<()>,
 }
 
 impl NavigationScan {
-    pub(crate) async fn complete(
-        &self,
-        request: RequestId,
-        event: Event,
-        cancel: Option<CancellationToken>,
-    ) {
+    pub(crate) fn cancel_signal(&self) -> CancellationToken {
+        self.cancel.clone()
+    }
+
+    pub(crate) async fn complete(&self, request: RequestId, event: Event, slot: Option<ReadSlot>) {
         let (delivered, wait) = oneshot::channel();
         if self
             .results
@@ -110,7 +111,7 @@ impl NavigationScan {
                 generation: self.generation,
                 request,
                 event,
-                cancel,
+                slot,
                 delivered,
             })
             .is_ok()
@@ -188,7 +189,7 @@ impl Navigator {
         destination: Destination,
     ) {
         let state = self.sessions.entry(key).or_default();
-        state.pending = None;
+        state.cancel_pending();
         let (location, history_index) =
             match Self::resolve_destination(&self.register, state, destination) {
                 Ok(target) => target,
@@ -202,6 +203,7 @@ impl Navigator {
             };
         // A client may reuse a request ID while the previous scan is still active.
         let generation = RequestId::new();
+        let cancel = CancellationToken::new();
         let scan = ScanCommand::NavigateLocation {
             location: location.clone(),
             session,
@@ -211,6 +213,7 @@ impl Navigator {
             completion: NavigationScan {
                 key,
                 generation,
+                cancel: cancel.clone(),
                 results: self.results.clone(),
             },
         };
@@ -221,6 +224,7 @@ impl Navigator {
         }
         state.pending = Some(PendingNavigation {
             generation,
+            cancel,
             location,
             history_index,
             invalidated: false,
@@ -271,7 +275,7 @@ impl Navigator {
             generation,
             request,
             event,
-            cancel,
+            slot,
             delivered,
         } = result;
         if let Some(state) = self.sessions.get_mut(&key)
@@ -285,29 +289,24 @@ impl Navigator {
                 event,
                 Event::DirectoryLoaded { .. } | Event::DirectoryPageLoaded { .. }
             );
-            let send = self.events.send_async(event);
-            let sent = if let Some(cancel) = cancel {
-                tokio::select! {
-                    biased;
-                    _ = cancel.cancelled() => None,
-                    sent = send => Some(sent),
-                }
+            let committed = if let Some(slot) = slot {
+                slot.finish(&self.events, event, "navigation result").await && loaded
             } else {
-                Some(send.await)
+                send_or_warn_async(&self.events, event, "navigation scan rejected").await;
+                false
             };
-            let committed = matches!(sent, Some(Ok(()))) && loaded;
             if committed {
                 state.commit(pending, request);
-            }
-            if let Some(Err(error)) = sent {
-                tracing::warn!(%error, %request, "navigation result delivery failed");
             }
             Self::refresh_invalidated(&self.scanner_tx, key, state);
             if committed {
                 self.emit_snapshot(key).await;
             }
+        } else if let Some(slot) = slot {
+            slot.finish_cancelled(&self.events).await;
+        } else {
+            send_or_warn_async(&self.events, event, "navigation scan rejected").await;
         }
-        // A cancelled scan can release its receiver during Session closure.
         let _ = delivered.send(());
     }
 
@@ -340,8 +339,18 @@ impl Navigator {
         match command {
             NavCommand::ForegroundScan(scan) => {
                 match &scan {
-                    ScanCommand::ScanLocation { session, view, .. }
-                    | ScanCommand::Cancel(session, Some(view)) => {
+                    ScanCommand::ScanLocation {
+                        session,
+                        view,
+                        load,
+                        ..
+                    } if !load.is_continuation() => {
+                        if let Some(state) = self.sessions.get_mut(&(*session, *view)) {
+                            state.discard_pending();
+                        }
+                    }
+                    ScanCommand::ScanLocation { .. } => {}
+                    ScanCommand::Cancel(session, Some(view)) => {
                         if let Some(state) = self.sessions.get_mut(&(*session, *view)) {
                             state.discard_pending();
                         }

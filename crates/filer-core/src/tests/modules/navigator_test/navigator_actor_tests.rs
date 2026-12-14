@@ -1,6 +1,7 @@
     use super::*;
     use crate::{
         DirectoryLoadState, Event, LocationId,
+        actors::read_slots::{ReadKind, ReadSlots},
         pipeline::GroupedEntries,
         model::registry::NodeRegistry,
         modules::scan::scanner::ScanCommand,
@@ -15,19 +16,21 @@
         let ScanCommand::NavigateLocation {
             location,
             session,
+            view,
             request,
             completion,
             ..
         } = command else {
             panic!("Expected NavigateLocation, got {command:?}");
         };
+        let slot = ReadSlots::default().arm(session, view, ReadKind::Primary, request, completion.cancel_signal());
         completion.complete(request, Event::DirectoryLoaded {
             parent: location.clone(),
             session,
             request,
             groups: GroupedEntries { groups: Vec::new(), total_count: 0 },
             load: DirectoryLoadState::complete(0),
-        }, None).await;
+        }, Some(slot)).await;
         location
     }
 

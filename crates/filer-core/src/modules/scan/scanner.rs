@@ -155,7 +155,7 @@ impl Scanner {
             request,
             completion,
         } = scan;
-        if !self.work.accepts_new_work(session) {
+        if matches!(mode, ScanMode::WatchRefresh(_)) && !self.work.accepts_new_work(session) {
             return;
         }
         let location = match self.registry.resolve_location_ref(&location_ref) {
@@ -188,71 +188,74 @@ impl Scanner {
                 .cancel_kind(session, view, ReadKind::WatchRefresh);
             ReadKind::Primary
         };
-        let slot = self.reads.arm(session, view, kind);
+        let cancel = completion
+            .as_ref()
+            .map(NavigationScan::cancel_signal)
+            .unwrap_or_default();
+        let slot = self.reads.arm(session, view, kind, request, cancel);
         let foreground = (kind == ReadKind::WatchRefresh)
             .then(|| self.reads.after_primary(session, view))
             .flatten();
         let provider = self.provider.clone();
-        let events = self.events_sender.clone();
         let cache = self.cache.clone();
         let paging = self.paging.clone();
-        self.work
-            .spawn_read(session, slot.cancel.clone(), async move {
-                if let Some(foreground) = foreground {
-                    tokio::select! {
-                        biased;
-                        _ = slot.cancel.cancelled() => return,
-                        _ = foreground => {}
-                    }
+        slot.spawn(&self.work, &self.events_sender, |slot, events| async move {
+            if let Some(foreground) = foreground {
+                tokio::select! {
+                    biased;
+                    _ = slot.cancel().cancelled() => return,
+                    _ = foreground => {}
                 }
-                if refresh_of.is_some() && !slot.is_current() {
-                    return;
-                }
-                let scan_events = ScanEvents {
-                    events: &events,
-                    slot: &slot,
-                    session,
-                    request,
-                    view,
-                    refresh_of,
-                    completion: completion.as_ref(),
-                };
-                let parent_location = LocationRef::from(&location);
-                match route {
-                    LocationRoute::DirectPath { path } => {
-                        scan_directory(
-                            ScanResources {
-                                provider: &provider,
-                                cache: cache.as_ref(),
-                                paging: &paging,
-                            },
-                            scan_events,
-                            ScanTarget {
-                                path,
-                                parent_location,
-                                parent_location_id: Some(location.id()),
-                            },
-                            pipeline,
-                            load,
-                            mode != ScanMode::Scan,
-                        )
-                        .await;
-                    }
-                    LocationRoute::Segmented { .. } => {
-                        scan_segmented_location(
-                            &provider,
-                            scan_events,
-                            location.descriptor().clone(),
+            }
+            if refresh_of.is_some() && !slot.is_current() {
+                return;
+            }
+            let scan_events = ScanEvents {
+                events: &events,
+                slot: &slot,
+                session,
+                request,
+                view,
+                refresh_of,
+                completion: completion.as_ref(),
+            };
+            let parent_location = LocationRef::from(&location);
+            match route {
+                LocationRoute::DirectPath { path } => {
+                    scan_directory(
+                        ScanResources {
+                            provider: &provider,
+                            cache: cache.as_ref(),
+                            paging: &paging,
+                        },
+                        scan_events,
+                        ScanTarget {
+                            path,
                             parent_location,
-                            pipeline,
-                            load,
-                            &slot.cancel,
-                        )
-                        .await;
-                    }
-                    LocationRoute::UnsupportedProvider { .. } => {}
+                            parent_location_id: Some(location.id()),
+                        },
+                        pipeline,
+                        load,
+                        mode != ScanMode::Scan,
+                    )
+                    .await;
                 }
-            });
+                LocationRoute::Segmented { .. } => {
+                    scan_segmented_location(
+                        &provider,
+                        scan_events,
+                        location.descriptor().clone(),
+                        parent_location,
+                        pipeline,
+                        load,
+                        slot.cancel(),
+                    )
+                    .await;
+                }
+                LocationRoute::UnsupportedProvider { .. } => {}
+            }
+        })
+        .await;
     }
 
     async fn reject(

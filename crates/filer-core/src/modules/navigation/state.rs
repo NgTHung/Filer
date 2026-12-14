@@ -19,6 +19,7 @@ use std::path::PathBuf;
 use rapidhash::RapidHashMap;
 use serde::{Deserialize, Serialize};
 
+use crate::actors::cancel::CancellationToken;
 use crate::model::location::{LocationId, LocationRef, LocationRoute};
 use crate::model::request::RequestId;
 use crate::pipeline::{Pipeline, PipelineConfig};
@@ -93,6 +94,7 @@ pub struct NavigatorState {
 #[derive(Debug)]
 pub(super) struct PendingNavigation {
     pub generation: RequestId,
+    pub cancel: CancellationToken,
     pub location: LocationRef,
     pub history_index: Option<usize>,
     pub invalidated: bool,
@@ -221,8 +223,14 @@ impl NavigatorState {
     }
 
     pub(super) fn discard_pending(&mut self) {
-        self.pending = None;
+        self.cancel_pending();
         self.current_invalidated = false;
+    }
+
+    pub(super) fn cancel_pending(&mut self) {
+        if let Some(pending) = self.pending.take() {
+            pending.cancel.cancel();
+        }
     }
 }
 

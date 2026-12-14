@@ -183,7 +183,7 @@ impl WatchProvider for InjectedWatch {
 
 pub async fn next_event(
     events: &flume::Receiver<Event>,
-    matches: impl Fn(&Event) -> bool,
+    mut matches: impl FnMut(&Event) -> bool,
 ) -> Event {
     timeout(TIMEOUT, async {
         loop {

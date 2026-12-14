@@ -68,10 +68,15 @@ async fn view_and_session_cleanup_leave_an_accepted_copy_running() {
         request: close,
     })
     .unwrap();
-    next_event(
-        &events,
-        |event| matches!(event, Event::ViewClosed { request, .. } if *request == close),
-    )
+    let mut pending = std::collections::HashSet::from([first_id, second_id]);
+    next_event(&events, |event| {
+        if let Some((owner, request)) = read_terminal(event) {
+            assert_eq!((owner, request), (session, first_id));
+            assert!(pending.remove(&request));
+            assert_cancelled(event);
+        }
+        matches!(event, Event::ViewClosed { request, .. } if *request == close)
+    })
     .await;
     assert!(!second_release.is_closed());
     assert!(!copy_release.is_closed());
@@ -79,7 +84,6 @@ async fn view_and_session_cleanup_leave_an_accepted_copy_running() {
     core.send(Command::DestroySession(session)).unwrap();
     timeout(TIMEOUT, second_release.closed()).await.unwrap();
     assert!(copy_release.send(()).is_ok());
-    let mut pending = std::collections::HashSet::from([first_id, second_id]);
     let mut copied = false;
     loop {
         match next_event(&events, |_| true).await {

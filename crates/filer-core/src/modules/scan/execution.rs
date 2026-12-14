@@ -77,7 +77,7 @@ pub(super) async fn scan_directory(
         paging,
     } = resources;
     let session = scan_events.session;
-    let cancel = &scan_events.slot.cancel;
+    let cancel = scan_events.slot.cancel();
     let ScanTarget {
         path,
         parent_location,
@@ -254,13 +254,18 @@ impl ScanEvents<'_> {
 
     async fn send(self, event: Event, context: &'static str) {
         if let Some(completion) = self.completion {
-            if self.is_current() {
-                completion
-                    .complete(self.request, event, Some(self.slot.cancel.clone()))
-                    .await;
-            }
+            completion
+                .complete(self.request, event, Some(self.slot.clone()))
+                .await;
         } else {
-            self.slot.send(self.events, event, context).await;
+            self.slot.finish(self.events, event, context).await;
+        }
+    }
+
+    async fn cancelled(self) {
+        if self.is_current() {
+            self.send(self.slot.cancelled_event(), "scan cancelled by provider")
+                .await;
         }
     }
 }
