@@ -1,7 +1,7 @@
 ---
 id: "PIPELINE-011"
 title: "Use effective listing detail across scans and cache lookup"
-status: "To Do"
+status: In Progress
 priority: "High"
 type: "Bug"
 parent: "core:CORE-027"
@@ -9,7 +9,7 @@ milestone: "0.3.1"
 rules: ["PIPELINE-TRANSFORMS", "PROVIDER-ACCESS"]
 risk: "High"
 tags: ["pipeline", "metadata", "cache", "bug", "ready-for-agent"]
-last_updated: "2026-10-02"
+last_updated: 2026-12-14
 ---
 
 ## Summary
