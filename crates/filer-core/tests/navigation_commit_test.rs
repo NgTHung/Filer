@@ -1,18 +1,20 @@
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use filer_core::model::directory::DEFAULT_DIRECTORY_PAGE_SIZE;
 use filer_core::model::progress::ProgressStatus;
 use filer_core::model::session::SessionId;
 use filer_core::modules::navigation::NavigationModule;
-use filer_core::modules::navigation::navigator::NavState;
+use filer_core::modules::navigation::navigator::{NavCommand, NavState};
 use filer_core::modules::scan::ScanModule;
 use filer_core::{
-    Capabilities, Command, CoreError, ErrorCode, Event, FilerCore, FsProvider, LocationRef,
-    NodeEntry, PipelineConfig, ProviderCx, RequestId,
+    Capabilities, Command, CoreError, DirectoryLoadOptions, ErrorCode, Event, FilerCore,
+    FsProvider, LocationRef, NodeEntry, PipelineConfig, ProviderCx, RequestId, ViewId,
 };
-use flume::Receiver;
+use flume::{Receiver, Sender};
 use tokio::sync::Notify;
 use tokio::time::{Instant, timeout, timeout_at};
 
@@ -38,7 +40,7 @@ async fn event_matching<T>(
 }
 
 fn listing(
-    event: Event,
+    event: &Event,
     session: SessionId,
     request: RequestId,
 ) -> Option<Result<LocationRef, ErrorCode>> {
@@ -54,13 +56,13 @@ fn listing(
             request: loaded,
             parent,
             ..
-        } if owner == session && loaded == request => Some(Ok(parent)),
+        } if *owner == session && *loaded == request => Some(Ok(parent.clone())),
         Event::Error {
             session: owner,
             request: Some(failed),
             code,
             ..
-        } if owner == session && failed == request => Some(Err(code)),
+        } if *owner == session && *failed == request => Some(Err(*code)),
         _ => None,
     }
 }
@@ -70,7 +72,7 @@ async fn directory_result(
     session: SessionId,
     request: RequestId,
 ) -> Result<LocationRef, ErrorCode> {
-    event_matching(events, |event| listing(event, session, request)).await
+    event_matching(events, |event| listing(&event, session, request)).await
 }
 
 async fn snapshot(events: &Receiver<Event>, session: SessionId) -> NavState {
@@ -95,12 +97,14 @@ fn navigate(core: &FilerCore, session: SessionId, path: impl AsRef<Path>) -> Req
     request
 }
 
-fn build_core(provider: Arc<dyn FsProvider>) -> FilerCore {
+fn build_core(provider: Arc<dyn FsProvider>) -> (FilerCore, Sender<NavCommand>) {
     let core = FilerCore::new();
     let scan = ScanModule::new(provider);
-    core.load(NavigationModule::new(scan.sender()));
+    let nav = NavigationModule::new(scan.sender());
+    let nav_commands = nav.sender();
+    core.load(nav);
     core.load(scan);
-    core
+    (core, nav_commands)
 }
 
 #[tokio::test]
@@ -149,6 +153,8 @@ struct NavigationProvider {
     denied: Mutex<Option<PathBuf>>,
     entered: Notify,
     release: Notify,
+    slow_entries: Vec<NodeEntry>,
+    slow_started: AtomicBool,
 }
 
 #[async_trait]
@@ -167,14 +173,19 @@ impl FsProvider for NavigationProvider {
     }
 
     async fn list(&self, path: &Path, _: &ProviderCx<'_>) -> Result<Vec<NodeEntry>, CoreError> {
-        if self.denied.lock().unwrap().as_deref() == Some(path) {
-            return Err(CoreError::permission_denied(path));
-        }
-        if path == Path::new("/slow") {
+        let slow = path == Path::new("/slow");
+        if slow && !self.slow_started.swap(true, Ordering::Relaxed) {
             self.entered.notify_one();
             self.release.notified().await;
         }
-        Ok(Vec::new())
+        if self.denied.lock().unwrap().as_deref() == Some(path) {
+            return Err(CoreError::permission_denied(path));
+        }
+        Ok(if slow {
+            self.slow_entries.clone()
+        } else {
+            Vec::new()
+        })
     }
 
     async fn read(&self, path: &Path, _: &ProviderCx<'_>) -> Result<Vec<u8>, CoreError> {
@@ -203,7 +214,7 @@ impl FsProvider for NavigationProvider {
 #[tokio::test]
 async fn permission_errors_preserve_both_history_directions() {
     let provider = Arc::new(NavigationProvider::default());
-    let core = build_core(provider.clone());
+    let (core, _) = build_core(provider.clone());
     let events = core.event_receiver();
     let session = support::create_session(&core, &events, TIMEOUT).await;
 
@@ -289,7 +300,7 @@ async fn permission_errors_preserve_both_history_directions() {
 #[tokio::test]
 async fn parent_navigation_stops_at_absolute_and_relative_roots() {
     let provider = support::provider::MemoryProvider::directories(false);
-    let core = build_core(Arc::new(provider.clone()));
+    let (core, _) = build_core(Arc::new(provider.clone()));
     let events = core.event_receiver();
     let session = support::create_session(&core, &events, TIMEOUT).await;
 
@@ -319,7 +330,7 @@ async fn parent_navigation_stops_at_absolute_and_relative_roots() {
 #[tokio::test]
 async fn navigation_snapshot_waits_for_the_correlated_listing() {
     let provider = Arc::new(NavigationProvider::default());
-    let core = build_core(provider.clone());
+    let (core, _) = build_core(provider.clone());
     let events = core.event_receiver();
     let session = support::create_session(&core, &events, TIMEOUT).await;
 
@@ -350,7 +361,7 @@ async fn navigation_snapshot_waits_for_the_correlated_listing() {
         assert!(
             !matches!(event, Event::CurrentNavigateState { session: owner, .. } if owner == session)
         );
-        listing(event, session, request)
+        listing(&event, session, request)
     })
     .await;
     assert_eq!(result, Ok(LocationRef::local("/slow")));
@@ -363,7 +374,7 @@ async fn navigation_snapshot_waits_for_the_correlated_listing() {
 #[tokio::test]
 async fn superseded_navigation_cannot_commit_a_later_success() {
     let provider = Arc::new(NavigationProvider::default());
-    let core = build_core(provider.clone());
+    let (core, _) = build_core(provider.clone());
     let events = core.event_receiver();
     let session = support::create_session(&core, &events, TIMEOUT).await;
 
@@ -385,7 +396,7 @@ async fn superseded_navigation_cannot_commit_a_later_success() {
             Some(())
         }
         other => {
-            assert!(listing(other, session, slow).is_none());
+            assert!(listing(&other, session, slow).is_none());
             None
         }
     })
@@ -403,4 +414,147 @@ async fn superseded_navigation_cannot_commit_a_later_success() {
         directory_result(&events, session, request).await,
         Err(ErrorCode::NavigationUnavailable)
     );
+}
+
+#[tokio::test]
+async fn a_newer_initial_scan_supersedes_navigation_in_the_same_view() {
+    let (core, _) = build_core(Arc::new(NavigationProvider::default()));
+    let events = core.event_receiver();
+    let session = support::create_session(&core, &events, TIMEOUT).await;
+
+    let stale = navigate(&core, session, "/first");
+    let scan = core.next_request_id();
+    core.send(Command::Scan {
+        location: LocationRef::local("/second"),
+        session,
+        request: scan,
+        load: DirectoryLoadOptions::default(),
+        pipeline: PipelineConfig::new(),
+    })
+    .unwrap();
+
+    let result = event_matching(&events, |event| {
+        if let Some(result) = listing(&event, session, stale) {
+            panic!("superseded navigation produced a directory result: {result:?}");
+        }
+        listing(&event, session, scan)
+    })
+    .await;
+    assert_eq!(result, Ok(LocationRef::local("/second")));
+
+    core.send(Command::SetPipeline {
+        session,
+        config: PipelineConfig::with_default_sort(),
+    })
+    .unwrap();
+    assert_eq!(snapshot(&events, session).await.current, None);
+}
+
+#[tokio::test]
+async fn a_watch_change_to_the_previous_location_preserves_the_new_cursor() {
+    let provider = Arc::new(NavigationProvider {
+        slow_entries: (0..=DEFAULT_DIRECTORY_PAGE_SIZE)
+            .map(|index| support::nodes::file(&format!("entry-{index}.txt"), "/slow", 0))
+            .collect(),
+        ..NavigationProvider::default()
+    });
+    let (core, nav_commands) = build_core(provider.clone());
+
+    let events = core.event_receiver();
+    let session = support::create_session(&core, &events, TIMEOUT).await;
+    let current = navigate(&core, session, "/current");
+    assert_eq!(
+        directory_result(&events, session, current).await,
+        Ok(LocationRef::local("/current"))
+    );
+    snapshot(&events, session).await;
+
+    let pending = navigate(&core, session, "/slow");
+    timeout(TIMEOUT, provider.entered.notified()).await.unwrap();
+    nav_commands
+        .send(NavCommand::Invalidate(LocationRef::local("/current")))
+        .unwrap();
+    nav_commands
+        .send(NavCommand::GetState(session, ViewId::DEFAULT))
+        .unwrap();
+    assert_eq!(
+        snapshot(&events, session).await.current,
+        Some(LocationRef::local("/current"))
+    );
+
+    provider.release.notify_one();
+    let mut first_page = None;
+    event_matching(&events, |event| match event {
+        Event::DirectoryPageLoaded { request, page, .. } if request == pending => {
+            first_page = Some(page);
+            None
+        }
+        Event::ProgressUpdated { scope, snapshot }
+            if scope.request == Some(pending) && snapshot.status == ProgressStatus::Completed =>
+        {
+            Some(())
+        }
+        _ => None,
+    })
+    .await;
+    let cursor = first_page.unwrap().next_cursor.unwrap();
+
+    let request = core.next_request_id();
+    core.send(Command::Scan {
+        location: LocationRef::local("/slow"),
+        session,
+        request,
+        load: DirectoryLoadOptions::page_after(DEFAULT_DIRECTORY_PAGE_SIZE, cursor),
+        pipeline: PipelineConfig::new(),
+    })
+    .unwrap();
+    assert_eq!(
+        directory_result(&events, session, request).await,
+        Ok(LocationRef::local("/slow"))
+    );
+}
+
+#[tokio::test]
+async fn a_watch_change_refreshes_the_location_retained_after_navigation_fails() {
+    let provider = Arc::new(NavigationProvider::default());
+    let (core, nav_commands) = build_core(provider.clone());
+
+    let events = core.event_receiver();
+    let session = support::create_session(&core, &events, TIMEOUT).await;
+    let current = navigate(&core, session, "/current");
+    assert_eq!(
+        directory_result(&events, session, current).await,
+        Ok(LocationRef::local("/current"))
+    );
+    snapshot(&events, session).await;
+
+    let pending = navigate(&core, session, "/slow");
+    timeout(TIMEOUT, provider.entered.notified()).await.unwrap();
+    nav_commands
+        .send(NavCommand::Invalidate(LocationRef::local("/current")))
+        .unwrap();
+    nav_commands
+        .send(NavCommand::GetState(session, ViewId::DEFAULT))
+        .unwrap();
+    assert_eq!(
+        snapshot(&events, session).await.current,
+        Some(LocationRef::local("/current"))
+    );
+
+    *provider.denied.lock().unwrap() = Some("/slow".into());
+    provider.release.notify_one();
+    assert_eq!(
+        directory_result(&events, session, pending).await,
+        Err(ErrorCode::PermissionDenied)
+    );
+    let refreshed = event_matching(&events, |event| match event {
+        Event::DirectoryPageLoaded {
+            parent,
+            refresh_of: Some(origin),
+            ..
+        } if origin == current => Some(parent),
+        _ => None,
+    })
+    .await;
+    assert_eq!(refreshed, LocationRef::local("/current"));
 }

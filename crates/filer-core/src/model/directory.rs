@@ -112,6 +112,16 @@ impl DirectoryLoadOptions {
         matches!(self.mode, DirectoryLoadMode::Page { .. })
     }
 
+    pub(crate) fn is_continuation(&self) -> bool {
+        matches!(
+            self.mode,
+            DirectoryLoadMode::Page {
+                cursor: Some(_),
+                ..
+            }
+        )
+    }
+
     pub fn snapshot_limit(&self) -> Option<usize> {
         match self.mode {
             DirectoryLoadMode::Snapshot { limit } => limit,

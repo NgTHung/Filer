@@ -70,6 +70,13 @@ impl Module for NavigationModule {
             .expect("NavigationModule already initialized");
 
         let tx = self.nav_tx.clone();
+        handlers.on_foreground_listing(move |cmd, ctx| {
+            if let Some(scan) = ScanCommand::from_builtin(cmd, ctx.view) {
+                send_or_warn(&tx, NavCommand::ForegroundScan(scan), "foreground scan");
+            }
+        });
+
+        let tx = self.nav_tx.clone();
         handlers.on_builtin("navigate", move |cmd, ctx| {
             if let Command::Navigate {
                 location,

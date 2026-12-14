@@ -28,7 +28,6 @@ use std::sync::Arc;
 
 use flume::Sender;
 
-use crate::api::commands::Command;
 use crate::api::module::{Module, ModuleContext};
 use crate::services::dir_cache::SharedDirCache;
 use crate::utils::channel::send_or_warn;
@@ -81,37 +80,14 @@ impl Module for ScanModule {
         let handlers = ctx.handlers;
         let scan_rx = self.scan_rx.take().expect("ScanModule already initialized");
 
-        let tx = self.scan_tx.clone();
-        handlers.on_builtin("scan", move |cmd, ctx| {
-            if let Command::Scan {
-                location,
-                session,
-                pipeline,
-                load,
-                request,
-            } = cmd
-            {
-                send_or_warn(
-                    &tx,
-                    ScanCommand::ScanLocation {
-                        view: ctx.view.unwrap_or_default(),
-                        location,
-                        session,
-                        pipeline,
-                        load,
-                        request,
-                    },
-                    "scan",
-                );
-            }
-        });
-
-        let tx = self.scan_tx.clone();
-        handlers.on_builtin("scan.cancel", move |cmd, ctx| {
-            if let Command::CancelScan { session } = cmd {
-                send_or_warn(&tx, ScanCommand::Cancel(session, ctx.view), "scan.cancel");
-            }
-        });
+        for key in ["scan", "scan.cancel"] {
+            let tx = self.scan_tx.clone();
+            handlers.on_builtin(key, move |cmd, ctx| {
+                if let Some(scan) = ScanCommand::from_builtin(cmd, ctx.view) {
+                    send_or_warn(&tx, scan, key);
+                }
+            });
+        }
 
         handlers.on_view_read_cleanup("scanner", self.scan_tx.clone(), ScanCommand::CloseView);
 

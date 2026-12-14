@@ -73,6 +73,7 @@ type CloseFuture = Pin<Box<dyn Future<Output = Result<(), CoreError>> + Send>>;
 type CloseHook<K> = Arc<dyn Fn(K) -> CloseFuture + Send + Sync>;
 type CloseHooks<K> = std::sync::Mutex<Vec<CloseHook<K>>>;
 type ViewKey = (SessionId, crate::ViewId);
+const FOREGROUND_LISTING: &str = "navigate.foreground-listing";
 
 pub(crate) type CloseAck = flume::Sender<Result<(), CoreError>>;
 
@@ -131,6 +132,13 @@ impl HandlerRegistry {
         handler: impl Fn(Command, &HandlerContext) + Send + Sync + 'static,
     ) {
         self.register(key.into(), HandlerFn::Sync(Box::new(handler)), true);
+    }
+
+    pub(crate) fn on_foreground_listing(
+        &self,
+        handler: impl Fn(Command, &HandlerContext) + Send + Sync + 'static,
+    ) {
+        self.on_builtin(FOREGROUND_LISTING, handler);
     }
 
     /// Register a handler that awaits capacity when delivering lossless events.
@@ -285,6 +293,22 @@ impl HandlerRegistry {
         if handler.builtin_only && matches!(command.unscoped(), Command::Extension { .. }) {
             return Some(command);
         }
+        let foreground_listing = match command.unscoped() {
+            Command::Scan { load, .. } => !load.is_continuation(),
+            Command::CancelScan { .. } => true,
+            _ => false,
+        };
+        // Competing intents must enter the Navigator in router order before reaching the Scanner.
+        let handler = if handler.builtin_only && foreground_listing {
+            self.handlers
+                .read_sync(FOREGROUND_LISTING, |_, handler| {
+                    handler.builtin_only.then(|| Arc::clone(handler))
+                })
+                .flatten()
+                .unwrap_or(handler)
+        } else {
+            handler
+        };
         let scoped;
         let (command, ctx) = match command {
             Command::InView { view, command } => {

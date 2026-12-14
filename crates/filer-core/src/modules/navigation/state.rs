@@ -75,6 +75,7 @@ impl NavigationEntry {
 pub struct NavigatorState {
     pub(crate) listing_request: Option<RequestId>,
     pub(super) pending: Option<PendingNavigation>,
+    pub(super) current_invalidated: bool,
     /// Current provider-aware location.
     pub current: Option<LocationRef>,
     /// Navigation history stores complete provider-aware locations.
@@ -110,6 +111,7 @@ impl NavigatorState {
         Self {
             listing_request: None,
             pending: None,
+            current_invalidated: false,
             current: None,
             history,
             history_index: 0,
@@ -208,6 +210,7 @@ impl NavigatorState {
     }
 
     pub(super) fn commit(&mut self, pending: PendingNavigation, request: RequestId) {
+        self.current_invalidated = pending.invalidated;
         if let Some(index) = pending.history_index {
             self.history_index = index;
             self.current = Some(pending.location);
@@ -215,6 +218,11 @@ impl NavigatorState {
             self.navigate_location(pending.location);
         }
         self.listing_request = Some(request);
+    }
+
+    pub(super) fn discard_pending(&mut self) {
+        self.pending = None;
+        self.current_invalidated = false;
     }
 }
 
