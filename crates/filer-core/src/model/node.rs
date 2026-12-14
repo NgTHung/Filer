@@ -71,39 +71,44 @@ impl NodeEntry {
     /// The Location keeps the requested path after expanding a leading `~` so
     /// it agrees with entries from local directory listings.
     pub fn from_path(path: PathBuf) -> Result<Self, CoreError> {
-        use std::fs;
-
-        let expanded_path = expand_home(path);
-        let metadata = fs::metadata(&expanded_path)
-            .map_err(|e| CoreError::from_io_error(e, expanded_path.clone()))?;
-        Self::from_metadata(metadata, expanded_path)
+        let path = expand_home(path);
+        // Dot paths need the resolved directory name for display and hidden status.
+        let resolved = if path.file_name().is_none() {
+            Some(
+                path.canonicalize()
+                    .map_err(|error| CoreError::from_io_error(error, path.clone()))?,
+            )
+        } else {
+            None
+        };
+        let source = resolved.as_deref().unwrap_or(&path);
+        let meta = std::fs::metadata(source)
+            .map_err(|error| CoreError::from_io_error(error, path.clone()))?;
+        let name = name_from_path(source);
+        Ok(Self::from_named_metadata(meta, path, name))
     }
 
     /// Create a local entry from already-fetched metadata.
     pub fn from_metadata(meta: Metadata, path: PathBuf) -> Result<Self, CoreError> {
-        let name = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("")
-            .to_string();
+        let name = name_from_path(&path);
+        Ok(Self::from_named_metadata(meta, path, name))
+    }
+
+    fn from_named_metadata(meta: Metadata, path: PathBuf, name: String) -> Self {
         let kind = kind_from_metadata(&meta, &path);
-        Ok(Self {
+        Self {
             size: meta.len(),
             modified: meta.modified().ok(),
             created: meta.created().ok(),
             accessed: meta.accessed().ok(),
             meta: meta_for_path(&meta, &name),
             ..Self::from_location_ref(LocationRef::local(path), name, kind)
-        })
+        }
     }
 
     /// Create a local entry from directory-entry type data without a stat.
     pub fn from_dir_entry(path: PathBuf, file_type: std::fs::FileType) -> Self {
-        let name = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("")
-            .to_string();
+        let name = name_from_path(&path);
         let kind = kind_from_file_type(&file_type, &path);
         Self {
             meta: NodeMeta {
@@ -211,6 +216,13 @@ fn expand_home(path: PathBuf) -> PathBuf {
         return PathBuf::from(home).join(relative);
     }
     path
+}
+
+fn name_from_path(path: &Path) -> String {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default()
+        .to_owned()
 }
 
 fn kind_from_metadata(meta: &Metadata, path: &Path) -> NodeKind {
