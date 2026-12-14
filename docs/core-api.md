@@ -2,6 +2,12 @@
 
 This page describes how `filer-core` behaves at its public boundary: which commands exist, how directory pages and cursors work, when caches drop entries, and how errors reach a client. Read the [crate README](../crates/filer-core/README.md) first for the overall model. Use this page when you build a client or change a contract.
 
+## Read requests
+
+Track each pending read by its `SessionId` and `RequestId`. Every accepted scan, navigation listing, preview, metadata load, extended metadata load, search, and Git status request ends with exactly one result event or a correlated `Error`. `PreviewFailed` is a terminal preview result. For search, `SearchResults` with `complete: true` ends the request. Batches with `complete: false` can arrive before it.
+
+When replacement, explicit cancellation, view closure, or Session closure interrupts a pending read, Core ends the request with an `Error` whose code is `Cancelled`. The error carries the original `SessionId` and `RequestId`, and ends delivery of results for that request. A result that Core commits before cancellation remains the terminal event, even if you receive it after sending the cancel command. Read terminals for a closing Session arrive before `SessionDestroyed`.
+
 ## File operations
 
 Use a fresh `OperationId` and `RequestId` when submitting a mutation. A successful send puts the command on the runtime channel. `OperationAccepted` confirms that Core validated it and reserved a slot in the Session's FIFO queue. `OperationStarted` identifies the transition from waiting to execution. The terminal event is `OperationComplete` on success or a correlated `Error` on failure or cancellation.
