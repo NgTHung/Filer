@@ -19,7 +19,7 @@ use crate::model::progress::{ProgressPhase, ProgressSnapshot, ProgressStatus, Pr
 use crate::pipeline::PipelineConfig;
 use crate::services::dir_cache::SharedDirCache;
 use crate::vfs::context::ProviderCx;
-use crate::vfs::provider::{FsProvider, ListingOptions};
+use crate::vfs::provider::FsProvider;
 
 use super::cache::store_snapshot;
 use super::{ScanEvents, emit_page_result, scan_target};
@@ -35,7 +35,6 @@ pub(in crate::modules::scan) struct PagedScan<'a> {
     pub parent_location: &'a LocationRef,
     pub parent_location_id: Option<LocationId>,
     pub pipeline_config: &'a PipelineConfig,
-    pub listing: ListingOptions,
     pub page_request: DirectoryPageRequest,
 }
 
@@ -50,13 +49,13 @@ pub(in crate::modules::scan) async fn scan_page(scan: PagedScan<'_>) {
         parent_location,
         parent_location_id,
         pipeline_config,
-        listing,
         page_request,
     } = scan;
     let ScanEvents {
         session, request, ..
     } = scan_events;
     let first_page = page_request.cursor.is_none();
+    let listing = page_request.listing;
     let cx = ProviderCx::with_cancel(cancel);
     let page = match paging
         .load_provider(provider, path, session, page_request, pipeline_config, &cx)

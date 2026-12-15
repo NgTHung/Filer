@@ -102,17 +102,27 @@ fn write_hidden_file(root: &Path) {
 #[cfg(unix)]
 fn write_links(root: &Path) {
     std::os::unix::fs::symlink(root.join("sized.txt"), root.join("file-link")).unwrap();
-    std::os::unix::fs::symlink(root.join("folder"), root.join("folder-link")).unwrap();
+    link_directory(&root.join("folder"), &root.join("folder-link"));
     std::os::unix::fs::symlink(root.join("missing"), root.join("dangling-link")).unwrap();
+}
+
+#[cfg(windows)]
+fn write_links(root: &Path) {
+    link_directory(&root.join("folder"), &root.join("folder-junction"));
+}
+
+#[cfg(unix)]
+fn link_directory(target: &Path, link: &Path) {
+    std::os::unix::fs::symlink(target, link).unwrap();
 }
 
 /// Junctions need no symlink privilege, so this runs on stock Windows accounts.
 #[cfg(windows)]
-fn write_links(root: &Path) {
+fn link_directory(target: &Path, link: &Path) {
     let status = std::process::Command::new("cmd")
         .args(["/C", "mklink", "/J"])
-        .arg(root.join("folder-junction"))
-        .arg(root.join("folder"))
+        .arg(link)
+        .arg(target)
         .status()
         .unwrap();
     assert!(status.success(), "mklink /J should create a junction");
@@ -218,6 +228,32 @@ async fn test_local_metadata_listings_match_per_entry_metadata_rows() {
 #[tokio::test]
 async fn test_local_fast_listings_match_per_entry_file_type_rows() {
     assert_every_listing_matches_reference(ListingDetail::Fast).await;
+}
+
+#[tokio::test]
+async fn test_local_metadata_matches_listings_through_a_linked_directory() {
+    let fs = LocalFs::new();
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("target");
+    let link = dir.path().join("alias");
+    std::fs::create_dir(&target).unwrap();
+    std::fs::write(target.join("entry.txt"), b"entry").unwrap();
+    link_directory(&target, &link);
+
+    let requested = link.join("entry.txt");
+    let expected = crate::LocationRef::local(&requested);
+    let cx = ProviderCx::none();
+    let metadata = fs.metadata(&requested, &cx).await.unwrap();
+
+    for detail in [ListingDetail::Fast, ListingDetail::Metadata] {
+        let rows = fs
+            .list_with_options(&link, options(detail), &cx)
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].location, expected);
+        assert_eq!(metadata.location, rows[0].location, "{detail:?}");
+    }
 }
 
 #[cfg(unix)]

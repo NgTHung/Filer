@@ -28,7 +28,7 @@ use crate::errors::{CoreError, ErrorCode};
 use crate::model::directory::{DirectoryPageRequest, DirectoryPageResult, DirectoryPageState};
 use crate::model::node::NodeEntry;
 use crate::model::session::SessionId;
-use crate::pipeline::{PipelineConfig, effective_listing};
+use crate::pipeline::PipelineConfig;
 use crate::vfs::context::ProviderCx;
 use crate::vfs::provider::{FsProvider, validate_page_limit};
 
@@ -107,12 +107,8 @@ impl PagingSessions {
         cx: &ProviderCx<'_>,
     ) -> Result<PageLoad, CoreError> {
         validate_page_limit(request.limit)?;
-        let effective_request = DirectoryPageRequest {
-            listing: effective_listing(pipeline_config, request.listing),
-            ..request
-        };
-        let continuation = self.continuation(path, owner, &effective_request, pipeline_config)?;
-        if effective_request.cursor.is_none() {
+        let continuation = self.continuation(path, owner, &request, pipeline_config)?;
+        if request.cursor.is_none() {
             self.clear_session(owner);
         }
 
@@ -127,7 +123,7 @@ impl PagingSessions {
                 }
                 Some(session) => (None, Some(session)),
                 None => {
-                    let open = provider.open_listing(path, effective_request.listing, cx);
+                    let open = provider.open_listing(path, request.listing, cx);
                     let stream = match cx.race(provider.scheme(), open).await {
                         Ok(stream) => stream,
                         Err(e) if e.code() == ErrorCode::Cancelled => {
@@ -154,7 +150,7 @@ impl PagingSessions {
                         provider.scheme(),
                         path,
                         owner,
-                        effective_request,
+                        request,
                         pipeline_config,
                         stream,
                         pending,
@@ -167,24 +163,16 @@ impl PagingSessions {
             // A provider without a listing stream keeps the keyset walk, so its
             // continuation must survive the attempt to stream.
             return self
-                .walked_page(
-                    provider,
-                    path,
-                    owner,
-                    effective_request,
-                    pipeline_config,
-                    walked,
-                    cx,
-                )
+                .walked_page(provider, path, owner, request, pipeline_config, walked, cx)
                 .await;
         }
 
-        let continuation = match continuation.map(|s| s.into_retained(effective_request.limit)) {
+        let continuation = match continuation.map(|s| s.into_retained(request.limit)) {
             Some(Ok(retained)) => {
                 return Ok(PageLoad::Page(self.retained_page(
                     path,
                     owner,
-                    effective_request,
+                    request,
                     pipeline_config,
                     retained,
                 )));
@@ -197,7 +185,7 @@ impl PagingSessions {
             provider,
             path,
             owner,
-            effective_request,
+            request,
             pipeline_config,
             continuation,
             cx,
@@ -377,20 +365,16 @@ impl PagingSessions {
         cx: &ProviderCx<'_>,
     ) -> Result<PageLoad, CoreError> {
         validate_page_limit(request.limit)?;
-        let effective_request = DirectoryPageRequest {
-            listing: effective_listing(pipeline_config, request.listing),
-            ..request
-        };
-        let continuation = self.continuation(path, owner, &effective_request, pipeline_config)?;
-        if effective_request.cursor.is_none() {
+        let continuation = self.continuation(path, owner, &request, pipeline_config)?;
+        if request.cursor.is_none() {
             self.clear_session(owner);
         }
-        let continuation = match continuation.map(|s| s.into_retained(effective_request.limit)) {
+        let continuation = match continuation.map(|s| s.into_retained(request.limit)) {
             Some(Ok(retained)) => {
                 return Ok(PageLoad::Page(self.retained_page(
                     path,
                     owner,
-                    effective_request,
+                    request,
                     pipeline_config,
                     retained,
                 )));
@@ -400,7 +384,7 @@ impl PagingSessions {
         };
         let lookahead = self.store().retention_allowance();
         let mut selection = PageSelection::with_lookahead(
-            effective_request.limit,
+            request.limit,
             lookahead,
             continuation
                 .as_ref()
@@ -414,7 +398,7 @@ impl PagingSessions {
         Ok(PageLoad::Page(self.finish_walked_page(
             path,
             owner,
-            effective_request,
+            request,
             pipeline_config,
             continuation,
             selection,

@@ -103,6 +103,8 @@ A listing costs what you ask for. Choose the detail and the result shape separat
 - `DirectoryLoadOptions::bounded(limit)` emits a trimmed snapshot with completeness state.
 - `DirectoryLoadMode::Page` emits page events with `DirectoryPageState` and an optional `DirectoryCursor`.
 
+For direct listings, Core requests metadata when a size filter, size or timestamp sort, or size or date group requires it. The effective detail also selects the directory cache entry.
+
 `FsProvider::open_listing` returns a `DirectoryStream`, a walk that the scanner can stop and resume. `LocalFs` backs it with a retained directory handle. A provider that returns `None` falls back to `FsProvider::list_page`, whose default implementation loads the full listing and slices it.
 
 ### Paging modes
@@ -117,6 +119,8 @@ A listing costs what you ask for. Choose the detail and the result shape separat
 The first two stream. A streaming page pulls only its rows plus one lookahead and keeps the walk open, so the first page arrives before the walk reaches the end of the directory, and each continuation costs one page. Streaming modes add no ordering stage, so rows arrive in provider order. Ask for a sort to get a sorted view.
 
 The last two walk the directory once and keep the ordered rows past the returned page, so later pages come from that tail instead of a second walk. One pipeline keeps at most 16,384 rows, and all pipelines share a 32,768-row budget. A pipeline that cannot retain its rows keeps only its keyset boundary and walks again on the next page, which is slower and still correct.
+
+Direct scans with size filters use the default name order for snapshots and pages unless the pipeline specifies a sort or group.
 
 ### Cursors
 

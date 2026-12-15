@@ -16,7 +16,7 @@
 use std::cmp::Ordering;
 
 use crate::model::node::NodeEntry;
-use crate::pipeline::config::{GroupBy, PipelineConfig};
+use crate::pipeline::config::{FilterConfig, GroupBy, PipelineConfig, SortConfig};
 use crate::pipeline::name_order::{compare_keyed_names, name_key};
 use crate::pipeline::sort::{SortField, SortOrder};
 use crate::utils;
@@ -69,10 +69,11 @@ pub(crate) fn compare_keyed(
         return group_order;
     }
 
-    let (field, order, directories_first) = config
-        .sort
-        .map(|sort| (sort.field, sort.order, sort.directories_first))
-        .unwrap_or((SortField::Name, SortOrder::Ascending, true));
+    let SortConfig {
+        field,
+        order,
+        directories_first,
+    } = config.sort.unwrap_or_default();
 
     if directories_first && left.is_dir() != right.is_dir() {
         return if left.is_dir() {
@@ -168,7 +169,10 @@ pub(crate) fn group_sort_key(by: GroupBy, node: &NodeEntry) -> Option<GroupSortK
     }
 }
 
-pub fn effective_listing(config: &PipelineConfig, requested: ListingOptions) -> ListingOptions {
+pub(crate) fn effective_listing(
+    config: &PipelineConfig,
+    requested: ListingOptions,
+) -> ListingOptions {
     let metadata_sort = config.sort.is_some_and(|sort| {
         matches!(
             sort.field,
@@ -181,7 +185,7 @@ pub fn effective_listing(config: &PipelineConfig, requested: ListingOptions) -> 
     let metadata_filter = config
         .filter
         .as_ref()
-        .is_some_and(|filter| filter.min_size.is_some() || filter.max_size.is_some());
+        .is_some_and(FilterConfig::has_size_bounds);
 
     if metadata_sort || metadata_group || metadata_filter {
         ListingOptions {

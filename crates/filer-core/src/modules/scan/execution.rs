@@ -23,7 +23,7 @@ use crate::model::progress::{
 use crate::model::request::{RequestId, ViewId};
 use crate::model::session::SessionId;
 use crate::modules::navigation::navigator::NavigationScan;
-use crate::pipeline::{GroupedEntries, Pipeline, PipelineConfig};
+use crate::pipeline::{FilterConfig, GroupedEntries, Pipeline, PipelineConfig, effective_listing};
 use crate::services::dir_cache::SharedDirCache;
 use crate::utils::channel::send_or_warn_async;
 use crate::vfs::provider::FsProvider;
@@ -67,10 +67,21 @@ pub(super) async fn scan_directory(
     resources: ScanResources<'_>,
     scan_events: ScanEvents<'_>,
     target: ScanTarget,
-    pipeline_config: PipelineConfig,
-    load_options: DirectoryLoadOptions,
+    mut pipeline_config: PipelineConfig,
+    mut load_options: DirectoryLoadOptions,
     refresh: bool,
 ) {
+    load_options.listing = effective_listing(&pipeline_config, load_options.listing);
+    if !load_options.is_paged()
+        && pipeline_config.group.is_none()
+        && pipeline_config
+            .filter
+            .as_ref()
+            .is_some_and(FilterConfig::has_size_bounds)
+    {
+        // Size-filtered pages use default name order when no sort is specified.
+        pipeline_config.sort.get_or_insert_default();
+    }
     let ScanResources {
         provider,
         cache,
@@ -147,7 +158,6 @@ pub(super) async fn scan_directory(
             parent_location: &parent_location,
             parent_location_id,
             pipeline_config: &pipeline_config,
-            listing: load_options.listing,
             page_request,
         })
         .await;

@@ -18,7 +18,7 @@ Each step runs only when the previous step ties.
 
 A digit run sorts where digit characters sit, so space, `-`, and `.` sort before numbers, and `_` and letters sort after them. We lowercase instead of uppercase because only `İ` (U+0130) lowercases to two characters, while 102 characters uppercase to several, and no character lowercases to a digit.
 
-The order does not normalize Unicode, fold accents, or apply locale rules, so `Ärger` sorts after `zebra` by code point. Local names that are not valid UTF-8 reach the comparator as empty strings, because `NodeEntry::from_metadata` replaces them with `""` ([CORE-045](../../.tasks/core/CORE-045-show-non-utf-8-file-names-instead-of-empty-names.md)).
+The order does not normalize Unicode, fold accents, or apply locale rules, so `Ärger` sorts after `zebra` by code point. For local names with invalid Unicode sequences, the comparator uses the display name with U+FFFD replacements.
 
 The order applies to `SortField::Name`, `SortField::Type`, and the name tie-breaker behind every other sort field. Descending Name reverses steps 1 to 3, so it is the exact reverse of ascending. Extension values, group labels, directories-first, and group ordering do not change.
 

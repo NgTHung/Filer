@@ -17,6 +17,7 @@
 //! assert_eq!(entry.location.identity(), location.id());
 //! ```
 
+use std::ffi::OsStr;
 use std::fs::Metadata;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -67,44 +68,53 @@ pub struct NodeMeta {
 
 impl NodeEntry {
     /// Create a fully populated local entry from a path.
+    ///
+    /// The Location keeps the requested path after expanding a leading `~` so
+    /// it agrees with entries from local directory listings.
     pub fn from_path(path: PathBuf) -> Result<Self, CoreError> {
-        use std::fs;
-
-        let expanded_path = expand_path(path)?;
-        let metadata = fs::metadata(&expanded_path)
-            .map_err(|e| CoreError::from_io_error(e, expanded_path.clone()))?;
-        Self::from_metadata(metadata, expanded_path)
+        let path = expand_home(path);
+        // Dot paths need the resolved directory name for display and hidden status.
+        let resolved = if path.file_name().is_none() {
+            Some(
+                path.canonicalize()
+                    .map_err(|error| CoreError::from_io_error(error, path.clone()))?,
+            )
+        } else {
+            None
+        };
+        let source = resolved.as_deref().unwrap_or(&path);
+        let meta = std::fs::metadata(source)
+            .map_err(|error| CoreError::from_io_error(error, path.clone()))?;
+        Ok(Self::from_local_metadata(meta, path, resolved.as_deref()))
     }
 
     /// Create a local entry from already-fetched metadata.
     pub fn from_metadata(meta: Metadata, path: PathBuf) -> Result<Self, CoreError> {
-        let name = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("")
-            .to_string();
+        Ok(Self::from_local_metadata(meta, path, None))
+    }
+
+    fn from_local_metadata(meta: Metadata, path: PathBuf, resolved: Option<&Path>) -> Self {
+        let os_name = resolved.unwrap_or(&path).file_name().unwrap_or_default();
+        let name = display_name(os_name);
         let kind = kind_from_metadata(&meta, &path);
-        Ok(Self {
+        Self {
             size: meta.len(),
             modified: meta.modified().ok(),
             created: meta.created().ok(),
             accessed: meta.accessed().ok(),
-            meta: meta_for_path(&meta, &name),
+            meta: meta_for_path(&meta, os_name),
             ..Self::from_location_ref(LocationRef::local(path), name, kind)
-        })
+        }
     }
 
     /// Create a local entry from directory-entry type data without a stat.
     pub fn from_dir_entry(path: PathBuf, file_type: std::fs::FileType) -> Self {
-        let name = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("")
-            .to_string();
+        let os_name = path.file_name().unwrap_or_default();
+        let name = display_name(os_name);
         let kind = kind_from_file_type(&file_type, &path);
         Self {
             meta: NodeMeta {
-                hidden: is_hidden_name(&name),
+                hidden: is_hidden_name(os_name),
                 ..NodeMeta::default()
             },
             ..Self::from_location_ref(LocationRef::local(path), name, kind)
@@ -201,17 +211,17 @@ impl NodeEntry {
     }
 }
 
-fn expand_path(path: PathBuf) -> Result<PathBuf, CoreError> {
-    if path.starts_with("~")
+fn expand_home(path: PathBuf) -> PathBuf {
+    if let Ok(relative) = path.strip_prefix("~")
         && let Ok(home) = std::env::var("HOME")
     {
-        return Ok(PathBuf::from(home).join(
-            path.strip_prefix("~")
-                .map_err(|_| CoreError::invalid_input("invalid home-relative path"))?,
-        ));
+        return PathBuf::from(home).join(relative);
     }
-    path.canonicalize()
-        .map_err(|e| CoreError::from_io_error(e, path))
+    path
+}
+
+fn display_name(name: &OsStr) -> String {
+    name.to_string_lossy().into_owned()
 }
 
 fn kind_from_metadata(meta: &Metadata, path: &Path) -> NodeKind {
@@ -252,7 +262,7 @@ fn kind_from_file_type(file_type: &std::fs::FileType, path: &Path) -> NodeKind {
     }
 }
 
-fn meta_for_path(meta: &Metadata, name: &str) -> NodeMeta {
+fn meta_for_path(meta: &Metadata, name: &OsStr) -> NodeMeta {
     #[cfg(unix)]
     let permissions = {
         use std::os::unix::fs::PermissionsExt;
@@ -273,23 +283,24 @@ fn meta_for_path(meta: &Metadata, name: &str) -> NodeMeta {
 
 /// Windows hides entries by attribute, while Unix hides them by name.
 #[cfg(windows)]
-fn is_hidden_entry(meta: &Metadata, _name: &str) -> bool {
+fn is_hidden_entry(meta: &Metadata, _name: &OsStr) -> bool {
     use std::os::windows::fs::MetadataExt;
     const FILE_ATTRIBUTE_HIDDEN: u32 = 0x0000_0002;
     meta.file_attributes() & FILE_ATTRIBUTE_HIDDEN != 0
 }
 
 #[cfg(not(windows))]
-fn is_hidden_entry(_meta: &Metadata, name: &str) -> bool {
+fn is_hidden_entry(_meta: &Metadata, name: &OsStr) -> bool {
     is_hidden_name(name)
 }
 
 #[cfg(unix)]
-fn is_hidden_name(name: &str) -> bool {
-    name.starts_with('.')
+fn is_hidden_name(name: &OsStr) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    name.as_bytes().starts_with(b".")
 }
 
 #[cfg(not(unix))]
-fn is_hidden_name(_name: &str) -> bool {
+fn is_hidden_name(_name: &OsStr) -> bool {
     false
 }

@@ -1,7 +1,7 @@
 ---
 id: "PIPELINE-011"
 title: "Use effective listing detail across scans and cache lookup"
-status: "To Do"
+status: Done
 priority: "High"
 type: "Bug"
 parent: "core:CORE-027"
@@ -9,7 +9,7 @@ milestone: "0.3.1"
 rules: ["PIPELINE-TRANSFORMS", "PROVIDER-ACCESS"]
 risk: "High"
 tags: ["pipeline", "metadata", "cache", "bug", "ready-for-agent"]
-last_updated: "2026-10-02"
+last_updated: 2026-12-14
 ---
 
 ## Summary
@@ -18,7 +18,7 @@ A fast snapshot can filter out a 100-byte file under min_size=50 while the same 
 
 ## Acceptance Criteria
 
-- [ ] Real LocalFs public scans with fast listing and size or timestamp transforms return equivalent identities and order in bounded snapshots, unbounded snapshots, and collected pages.
-- [ ] Execution and cache lookup share effective listing-detail resolution; a fast-only cache entry cannot satisfy a request requiring metadata.
-- [ ] Tests cover cache hits and misses, size filters, metadata sorting/grouping, and an unchanged identity-only fast path.
-- [ ] cargo fmt --check, cargo check -p filer-core, and cargo test -p filer-core pass.
+- [x] Real LocalFs public scans with fast listing and size or timestamp transforms return equivalent identities and order in bounded snapshots, unbounded snapshots, and collected pages.
+- [x] Execution and cache lookup share effective listing-detail resolution; a fast-only cache entry cannot satisfy a request requiring metadata.
+- [x] Tests cover cache hits and misses, size filters, metadata sorting/grouping, and an unchanged identity-only fast path.
+- [x] cargo fmt --check, cargo check -p filer-core, and cargo test -p filer-core pass.
