@@ -1,7 +1,7 @@
 ---
 id: "CORE-046"
 title: "Reject oversized directory and preview cache admissions"
-status: In Progress
+status: Done
 priority: "Medium"
 type: "Bug"
 parent: "core:CORE-027"
@@ -18,7 +18,7 @@ An entry larger than the whole cache budget is retained after eviction empties t
 
 ## Acceptance Criteria
 
-- [ ] Directory and preview caches retain no entry above their configured accounted-byte budget, including a zero budget.
-- [ ] Oversized results still reach the caller; replacement, eviction, and rejected replacement leave accounting and existing entries consistent.
-- [ ] Tests cover zero capacity, oversized insertion, replacement, and normal fitting entries in both caches through their public interfaces.
-- [ ] cargo fmt --check, cargo check -p filer-core, and cargo test -p filer-core pass.
+- [x] Directory and preview caches retain no entry above their configured accounted-byte budget, including a zero budget.
+- [x] Oversized results still reach the caller; replacement, eviction, and rejected replacement leave accounting and existing entries consistent.
+- [x] Tests cover zero capacity, oversized insertion, replacement, and normal fitting entries in both caches through their public interfaces.
+- [x] cargo fmt --check, cargo check -p filer-core, and cargo test -p filer-core pass.
