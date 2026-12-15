@@ -68,17 +68,54 @@ mod dir_cache_tests {
 
     #[test]
     fn test_put_overwrites_existing_entry() {
-        let mut cache = DirCache::new(1024 * 1024);
-        let path = PathBuf::from("/tmp/dir");
-        cache.put(location(&path), fast(), vec![make_node("old.txt")]);
-        cache.put(
-            location(&path),
-            fast(),
-            vec![make_node("new1.txt"), make_node("new2.txt")],
-        );
-        let result = cache.get(location_id(&path), fast()).expect("cache hit");
-        assert_eq!(result.len(), 2);
-        assert_eq!(result[0].name, "new1.txt");
+        let path = Path::new("/tmp/a");
+        let other = Path::new("/tmp/b");
+        let size = entry_size(path);
+        let mut cache = DirCache::new(size * 2);
+        cache.put(location(path), fast(), one_node());
+        cache.put(location(other), fast(), one_node());
+        cache.put(location(path), fast(), vec![make_node("b.txt")]);
+
+        let result = cache.get(location_id(path), fast()).expect("cache hit");
+        assert_eq!(result[0].name, "b.txt");
+        assert!(cache.get(location_id(other), fast()).is_some());
+        assert_eq!(cache.current_size_bytes(), size * 2);
+
+        cache.invalidate(location_id(path));
+        assert_eq!(cache.current_size_bytes(), size);
+    }
+
+    #[test]
+    fn test_zero_budget_rejects_empty_listing() {
+        let mut cache = DirCache::new(0);
+        let path = Path::new("/tmp/empty");
+        cache.put(location(path), fast(), Vec::new());
+
+        assert!(cache.get(location_id(path), fast()).is_none());
+        assert!(cache.is_empty());
+        assert_eq!(cache.current_size_bytes(), 0);
+    }
+
+    #[test]
+    fn test_oversized_listing_preserves_cached_entries_and_accounting() {
+        let path = Path::new("/tmp/a");
+        let other = Path::new("/tmp/b");
+        let uncached = Path::new("/tmp/c");
+        let size = entry_size(path);
+        let mut cache = DirCache::new(size * 2);
+        cache.put(location(path), fast(), one_node());
+        cache.put(location(other), fast(), one_node());
+
+        for oversized in [uncached, path] {
+            cache.put(location(oversized), fast(), vec![make_node("big.txt"); 8]);
+
+            let result = cache.get(location_id(path), fast()).expect("cache hit");
+            assert_eq!(result.len(), 1);
+            assert_eq!(result[0].name, "a.txt");
+            assert!(cache.get(location_id(other), fast()).is_some());
+            assert!(cache.get(location_id(uncached), fast()).is_none());
+            assert_eq!(cache.current_size_bytes(), size * 2);
+        }
     }
 
     #[test]
@@ -130,7 +167,7 @@ mod dir_cache_tests {
 
         assert!(cache.get(location_id(&pa), fast()).is_none());
         assert!(cache.get(location_id(&pc), fast()).is_some());
-        assert!(cache.current_size_bytes() <= capacity + sample_size);
+        assert_eq!(cache.current_size_bytes(), sample_size * 2);
     }
 
     #[test]
@@ -163,7 +200,7 @@ mod dir_cache_tests {
             let path = PathBuf::from(format!("/tmp/dir{i}"));
             cache.put(location(&path), fast(), one_node());
             assert!(
-                cache.current_size_bytes() <= max + sample_size,
+                cache.current_size_bytes() <= max,
                 "size {} exceeded ceiling {}",
                 cache.current_size_bytes(),
                 max

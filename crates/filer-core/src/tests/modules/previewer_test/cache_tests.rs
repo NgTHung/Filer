@@ -60,6 +60,48 @@ mod cache_tests {
     }
 
     #[tokio::test]
+    async fn test_oversized_preview_reaches_caller_without_caching() {
+        let (cmd_tx, cmd_rx) = flume::unbounded();
+        let (evt_tx, evt_rx) = flume::unbounded();
+        let mock = MockPreviewProvider::instant(text_preview());
+        let mut preview_registry = PreviewRegistry::new();
+        preview_registry.register(Box::new(mock.clone()));
+        let cache = Arc::new(Mutex::new(PreviewCache::new(4, Duration::from_secs(60))));
+        let previewer = Previewer::with_components(
+            cmd_rx,
+            evt_tx,
+            Arc::new(NullProvider),
+            NodeRegistry::new(),
+            Arc::new(preview_registry),
+            cache,
+        );
+        tokio::spawn(async move { previewer.run().await });
+
+        let session = SessionId::new();
+        let path = Path::new("/tmp/oversized.txt");
+        for _ in 0..2 {
+            cmd_tx
+                .send(PreviewCommand::Generate {
+                    view: Default::default(),
+                    location: LocationRef::local(path),
+                    options: None,
+                    event_mode: PreviewEventMode::Location,
+                    session,
+                    request: RequestId::new(),
+                })
+                .unwrap();
+
+            let event = wait_for_preview(&evt_rx, session).await;
+            assert!(matches!(
+                event,
+                Event::PreviewReady { preview: PreviewData::Text { content, .. }, .. }
+                    if content == "hello"
+            ));
+        }
+        assert_eq!(mock.calls(), 2);
+    }
+
+    #[tokio::test]
     async fn test_location_preview_cache_hit_skips_provider() {
         let registry = NodeRegistry::new();
         let session = SessionId::new();

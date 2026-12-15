@@ -338,14 +338,59 @@ mod cache_tests {
 
     #[test]
     fn test_put_replaces_existing_entry() {
-        let mut cache = make_cache(1024 * 1024, Duration::from_secs(60));
+        let mut cache = make_cache(5, Duration::from_secs(60));
         let path = PathBuf::from("/tmp/test.txt");
+        let other = PathBuf::from("/tmp/other.txt");
         cache.put(path.clone(), text_preview("old"));
+        cache.put(other.clone(), text_preview("ok"));
         cache.put(path.clone(), text_preview("new"));
 
         match cache.get(&path).unwrap() {
             PreviewData::Text { content, .. } => assert_eq!(content, "new"),
             _ => panic!("unexpected variant"),
         }
+        assert!(cache.get(&other).is_some());
+
+        cache.invalidate(&path);
+        cache.put(path.clone(), text_preview("fit"));
+        assert!(cache.get(&path).is_some());
+        assert!(cache.get(&other).is_some());
+    }
+
+    #[test]
+    fn test_zero_budget_rejects_zero_and_positive_size_previews() {
+        let mut cache = make_cache(0, Duration::from_secs(60));
+        let path = PathBuf::from("/tmp/test.txt");
+
+        for content in ["", "a"] {
+            cache.put(path.clone(), text_preview(content));
+            assert!(cache.get(&path).is_none());
+        }
+    }
+
+    #[test]
+    fn test_oversized_preview_preserves_cached_entries_and_accounting() {
+        let mut cache = make_cache(5, Duration::from_secs(60));
+        let path = PathBuf::from("/tmp/test.txt");
+        let other = PathBuf::from("/tmp/other.txt");
+        let uncached = PathBuf::from("/tmp/uncached.txt");
+        cache.put(path.clone(), text_preview("old"));
+        cache.put(other.clone(), text_preview("ok"));
+
+        for oversized in [&uncached, &path] {
+            cache.put(oversized.clone(), text_preview("too large"));
+
+            match cache.get(&path).unwrap() {
+                PreviewData::Text { content, .. } => assert_eq!(content, "old"),
+                _ => panic!("unexpected variant"),
+            }
+            assert!(cache.get(&other).is_some());
+            assert!(cache.get(&uncached).is_none());
+        }
+
+        cache.invalidate(&path);
+        cache.put(uncached.clone(), text_preview("fit"));
+        assert!(cache.get(&uncached).is_some());
+        assert!(cache.get(&other).is_some());
     }
 }
