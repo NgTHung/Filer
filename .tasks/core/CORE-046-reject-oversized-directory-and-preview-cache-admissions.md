@@ -1,7 +1,7 @@
 ---
 id: "CORE-046"
 title: "Reject oversized directory and preview cache admissions"
-status: "To Do"
+status: In Progress
 priority: "Medium"
 type: "Bug"
 parent: "core:CORE-027"
@@ -9,7 +9,7 @@ milestone: "0.3.1"
 rules: ["CORE-LIBRARY"]
 risk: "Medium"
 tags: ["cache", "bug", "ready-for-agent"]
-last_updated: "2026-10-02"
+last_updated: 2026-12-15
 ---
 
 ## Summary
