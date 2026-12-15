@@ -295,3 +295,94 @@ async fn metadata_scans_miss_a_fast_cache_entry_and_share_the_metadata_entry() {
 
     scans.core.shutdown().await.unwrap();
 }
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn local_scan_preserves_non_utf8_paths_and_hides_dotfiles() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let directory = tempfile::tempdir().unwrap();
+    let hidden = directory
+        .path()
+        .join(OsStr::from_bytes(b".secret-\xff.txt"));
+    let visible = directory.path().join(OsStr::from_bytes(b"report-\xfe.txt"));
+    fs::write(&hidden, b"hidden").unwrap();
+    fs::write(&visible, b"visible").unwrap();
+
+    let scans = Scans::new(directory.path(), None).await;
+    let sorted = PipelineConfig::default().sort(SortField::Name, SortOrder::Ascending, false);
+    for listing in [ListingOptions::fast(), ListingOptions::metadata()] {
+        let config = sorted.clone().show_hidden(true);
+        let (groups, load) = scans
+            .snapshot(&config, DirectoryLoadOptions::unbounded(listing))
+            .await;
+        assert_eq!(load, DirectoryLoadState::complete(2));
+        let entries = &groups.groups[0].nodes;
+        assert_eq!(entries.len(), 2);
+        for (entry, (name, path, is_hidden)) in entries.iter().zip([
+            (".secret-\u{fffd}.txt", &hidden, true),
+            ("report-\u{fffd}.txt", &visible, false),
+        ]) {
+            assert_eq!(entry.name, name, "{listing:?}");
+            assert_eq!(
+                entry.location.descriptor().unwrap().as_local_path(),
+                Some(path.as_path())
+            );
+            assert_eq!(entry.meta.hidden, is_hidden, "{listing:?} {path:?}");
+        }
+
+        let config = sorted.clone().show_hidden(false);
+        let (groups, load) = scans
+            .snapshot(&config, DirectoryLoadOptions::unbounded(listing))
+            .await;
+        assert_eq!(load, DirectoryLoadState::complete(1));
+        assert_eq!(
+            rows_in(groups),
+            [(String::new(), Location::local(&visible).id())]
+        );
+    }
+
+    scans.core.shutdown().await.unwrap();
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn sorted_pages_return_each_non_utf8_path_with_the_same_display_name() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let directory = tempfile::tempdir().unwrap();
+    let first = directory.path().join(OsStr::from_bytes(b"report-\xfe.txt"));
+    let second = directory.path().join(OsStr::from_bytes(b"report-\xff.txt"));
+    fs::write(&second, b"second").unwrap();
+    fs::write(&first, b"first").unwrap();
+
+    let scans = Scans::new(directory.path(), None).await;
+    let config = PipelineConfig::default().sort(SortField::Name, SortOrder::Ascending, false);
+    let mut cursor = None;
+    for (index, path) in [&first, &second].into_iter().enumerate() {
+        let options = match cursor.take() {
+            Some(cursor) => DirectoryLoadOptions::page_after(1, cursor),
+            None => DirectoryLoadOptions::page(1),
+        };
+        let Event::DirectoryPageLoaded { groups, page, .. } = scans.scan(&config, options).await
+        else {
+            panic!("expected a page");
+        };
+        assert_eq!(page.start_index, index);
+        assert_eq!(groups.total_count, 1);
+        let entry = &groups.groups[0].nodes[0];
+        assert_eq!(entry.name, "report-\u{fffd}.txt");
+        assert_eq!(
+            entry.location.descriptor().unwrap().as_local_path(),
+            Some(path.as_path())
+        );
+
+        cursor = page.next_cursor;
+        assert_eq!(page.complete, index == 1);
+        assert_eq!(cursor.is_some(), index == 0);
+    }
+
+    scans.core.shutdown().await.unwrap();
+}

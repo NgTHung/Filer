@@ -18,6 +18,35 @@ fn fast_listing_uses_platform_hidden_convention() {
     assert!(!entry.meta.hidden);
 }
 
+#[cfg(windows)]
+#[test]
+fn node_entry_displays_an_unpaired_surrogate_and_preserves_the_path() {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::OsStringExt;
+
+    let directory = tempfile::tempdir().unwrap();
+    let name = OsString::from_wide(&[0xD800, b'.' as u16, b't' as u16, b'x' as u16, b't' as u16]);
+    let path = directory.path().join(name);
+    std::fs::write(&path, b"entry").unwrap();
+    let metadata = std::fs::metadata(&path).unwrap();
+    let file_type = metadata.file_type();
+
+    for entry in [
+        NodeEntry::from_metadata(metadata, path.clone()).unwrap(),
+        NodeEntry::from_dir_entry(path.clone(), file_type),
+    ] {
+        assert_eq!(entry.name, "\u{fffd}.txt");
+        let local_path = entry
+            .location
+            .descriptor()
+            .unwrap()
+            .as_local_path()
+            .unwrap();
+        assert_eq!(local_path, path);
+        assert_eq!(std::fs::read(local_path).unwrap(), b"entry");
+    }
+}
+
 #[test]
 fn node_entry_expands_home_relative_paths() {
     const TEST_HOME: &str = "FILER_NODE_ENTRY_TEST_HOME";
