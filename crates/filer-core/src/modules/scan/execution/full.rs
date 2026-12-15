@@ -104,7 +104,6 @@ pub(in crate::modules::scan) async fn scan_full(scan: FullScan<'_>) {
             load_options.listing,
             &entries,
         );
-        tracing::trace!(path = %path.display(), session = %session, count = entries.len(), "Directory scan cached provider listing");
     }
 
     if cancel.is_cancelled() {
