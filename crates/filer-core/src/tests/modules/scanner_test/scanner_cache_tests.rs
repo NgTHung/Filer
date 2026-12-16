@@ -190,6 +190,42 @@
     }
 
     #[tokio::test]
+    async fn test_oversized_listing_reaches_caller_without_caching() {
+        let provider = MockProvider::new();
+        let path = PathBuf::from("/tmp/oversized");
+        provider.add_file(make_file("a.txt", "/tmp/oversized", 10, false));
+        let (cmd_tx, cmd_rx) = flume::unbounded::<ScanCommand>();
+        let (evt_tx, evt_rx) = flume::unbounded::<Event>();
+        let scanner = Scanner::with_cache(
+            cmd_rx,
+            evt_tx,
+            Arc::new(provider.clone()),
+            NodeRegistry::new(),
+            Arc::new(Mutex::new(DirCache::new(1))),
+        );
+        tokio::spawn(async move { scanner.run().await });
+
+        let session = SessionId::new();
+        for _ in 0..2 {
+            cmd_tx
+                .send(ScanCommand::ScanLocation {
+                    view: Default::default(),
+                    location: location_ref(path.clone()),
+                    session,
+                    pipeline: default_pipeline(),
+                    load: snapshot_load(),
+                    request: RequestId::new(),
+                })
+                .unwrap();
+
+            let groups = wait_for_dir_loaded(&evt_rx, session).await;
+            assert_eq!(groups.total_count, 1);
+            assert_eq!(groups.groups[0].nodes[0].name, "a.txt");
+        }
+        assert_eq!(provider.get_list_calls().len(), 2);
+    }
+
+    #[tokio::test]
     async fn test_scan_emits_generic_progress_through_completion() {
         let provider = MockProvider::new();
         provider.add_file(make_file("a.txt", "/tmp/progress", 10, false));

@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use rapidhash::fast::RandomState;
 
 use super::provider::PreviewData;
+use crate::services::cache_admission::remaining_capacity;
 
 struct CacheEntry {
     data: PreviewData,
@@ -14,9 +15,8 @@ struct CacheEntry {
 
 /// Size- and TTL-bounded preview cache.
 ///
-/// Eviction strategy: on `put`, expired entries are removed first. If the
-/// cache is still over capacity after TTL eviction, the entire cache is
-/// cleared (simple but sufficient for a single-user file manager).
+/// When an admissible preview needs more room, the cache removes expired
+/// entries first. If that frees too little space, it clears the cache.
 pub struct PreviewCache {
     entries: Arc<scc::HashMap<PathBuf, CacheEntry, RandomState>>,
     max_size_bytes: usize,
@@ -48,16 +48,17 @@ impl PreviewCache {
     }
 
     /// Insert or replace a preview, evicting if necessary.
+    ///
+    /// An oversized preview or a zero budget leaves the cache intact.
     pub fn put(&mut self, path: PathBuf, data: PreviewData) {
         let size = Self::estimate_size(&data);
+        let Some(remaining) = remaining_capacity(self.max_size_bytes, size) else {
+            return;
+        };
 
-        // Remove any existing entry for this path first.
-        if let Some((_, old)) = self.entries.remove_sync(&path) {
-            self.current_size_bytes = self.current_size_bytes.saturating_sub(old.size_bytes);
-        }
-
-        if self.current_size_bytes + size > self.max_size_bytes {
-            self.evict(size);
+        self.invalidate(&path);
+        if self.current_size_bytes > remaining {
+            self.evict(remaining);
         }
 
         let entry = CacheEntry {
@@ -83,8 +84,8 @@ impl PreviewCache {
         self.current_size_bytes = 0;
     }
 
-    /// Remove expired entries. If still over capacity, clear everything.
-    fn evict(&mut self, needed_bytes: usize) {
+    /// Remove expired entries. If more space is needed, clear everything.
+    fn evict(&mut self, remaining: usize) {
         let ttl = self.ttl;
         let mut freed = 0usize;
         self.entries.retain_sync(|_, entry| {
@@ -97,10 +98,8 @@ impl PreviewCache {
         });
         self.current_size_bytes = self.current_size_bytes.saturating_sub(freed);
 
-        // Nuclear option: if TTL eviction wasn't enough, clear everything.
-        if self.current_size_bytes + needed_bytes > self.max_size_bytes {
-            self.entries.clear_sync();
-            self.current_size_bytes = 0;
+        if self.current_size_bytes > remaining {
+            self.clear();
         }
     }
 

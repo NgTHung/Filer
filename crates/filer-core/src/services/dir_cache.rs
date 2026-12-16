@@ -7,6 +7,8 @@ use crate::model::location::{Location, LocationId};
 use crate::model::node::NodeEntry;
 use crate::vfs::provider::ListingOptions;
 
+use super::cache_admission::remaining_capacity;
+
 pub type SharedDirCache = Arc<Mutex<DirCache>>;
 
 struct CacheEntry {
@@ -51,20 +53,20 @@ impl DirCache {
     }
 
     /// Insert or replace a listing, evicting least-recently-used entries.
+    ///
+    /// An oversized listing or a zero budget leaves the cache intact.
     pub fn put(&mut self, location: Location, listing: ListingOptions, entries: Vec<NodeEntry>) {
+        let size_bytes = estimate_size(&location, &entries);
+        let Some(remaining) = remaining_capacity(self.max_size_bytes, size_bytes) else {
+            return;
+        };
         let key = CacheKey {
             location: location.id(),
             listing,
         };
-        let size_bytes = estimate_size(&location, &entries);
 
-        if let Some(old) = self.entries.remove(&key) {
-            self.current_size_bytes -= old.size_bytes;
-        }
-
-        while !self.entries.is_empty()
-            && self.current_size_bytes.saturating_add(size_bytes) > self.max_size_bytes
-        {
+        self.remove_key(&key);
+        while self.current_size_bytes > remaining {
             self.evict_lru();
         }
 
